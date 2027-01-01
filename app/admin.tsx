@@ -107,7 +107,7 @@ export default function AdminHome() {
 
 function AdminDashboard() {
   const { signOut } = useSession();
-  const { t } = useLanguage();
+  const { t, tStatus, tRole, tCategory } = useLanguage();
   const [section, setSection] = useState<AdminSection>('all');
   const [userSearch, setUserSearch] = useState('');
   const [userStatusFilter, setUserStatusFilter] = useState<'pending' | 'all' | 'verified' | 'suspended'>('pending');
@@ -176,9 +176,9 @@ function AdminDashboard() {
       }
     >
       <PageTitle
-        eyebrow="Administration"
+        eyebrow={t('administrationEyebrow')}
         title={t('platformOverview')}
-        subtitle="Review verification, product moderation, payments, and disputes."
+        subtitle={t('adminOverviewSub')}
       />
 
       {actionError ? <Notice tone="error" message={actionError} /> : null}
@@ -188,33 +188,33 @@ function AdminDashboard() {
       {overview.data ? (
         <View style={styles.kpiGrid}>
           <SurfaceCard style={styles.kpiCard}>
-            <AppText variant="micro" color={colors.muted}>USERS</AppText>
+            <AppText variant="micro" color={colors.muted}>{t('usersKpi')}</AppText>
             <AppText variant="heading">{overview.data.users}</AppText>
             <AppText variant="caption" color={colors.muted}>
-              F {overview.data.farmers} · B {overview.data.buyers} · T {overview.data.transporters}
+              {tRole('farmer').slice(0, 1)} {overview.data.farmers} · {tRole('buyer').slice(0, 1)} {overview.data.buyers} · {tRole('transporter').slice(0, 1)} {overview.data.transporters}
             </AppText>
           </SurfaceCard>
           <SurfaceCard style={styles.kpiCard}>
-            <AppText variant="micro" color={colors.muted}>MARKETPLACE</AppText>
+            <AppText variant="micro" color={colors.muted}>{t('marketplaceKpi')}</AppText>
             <AppText variant="heading">{overview.data.products}</AppText>
             <AppText variant="caption" color={colors.muted}>
-              {overview.data.activeOrders} active · {overview.data.completedOrders} completed
+              {overview.data.activeOrders} · {overview.data.completedOrders}
             </AppText>
           </SurfaceCard>
           <SurfaceCard variant="tinted" style={styles.kpiCard}>
-            <AppText variant="micro" color={colors.primaryDark}>COMMISSIONS</AppText>
+            <AppText variant="micro" color={colors.primaryDark}>{t('commissionsKpi')}</AppText>
             <AppText variant="heading" color={colors.primaryDark}>
-              {overview.data.commissionTotal.toLocaleString()} ETB
+              {overview.data.commissionTotal.toLocaleString()} {t('etb')}
             </AppText>
-            <AppText variant="caption" color={colors.textSecondary}>Earned platform total</AppText>
+            <AppText variant="caption" color={colors.textSecondary}>{t('earnedPlatformTotal')}</AppText>
           </SurfaceCard>
           <SurfaceCard style={styles.kpiCard}>
-            <AppText variant="micro" color={colors.muted}>NEEDS ATTENTION</AppText>
+            <AppText variant="micro" color={colors.muted}>{t('needsAttentionKpi')}</AppText>
             <AppText variant="heading" color={colors.accent}>
               {overview.data.pendingVerifications + overview.data.pendingProducts + overview.data.disputes}
             </AppText>
             <AppText variant="caption" color={colors.muted}>
-              {overview.data.pendingVerifications} profiles · {overview.data.pendingProducts} products · {overview.data.disputes} disputes
+              {overview.data.pendingVerifications} · {overview.data.pendingProducts} · {overview.data.disputes}
             </AppText>
           </SurfaceCard>
         </View>
@@ -223,12 +223,12 @@ function AdminDashboard() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
         {(
           [
-            ['all', 'All'],
-            ['accounts', `Accounts (${users.data?.items.length ?? 0})`],
-            ['products', `Products (${products.data?.items.length ?? 0})`],
-            ['payments', 'Payments'],
-            ['disputes', `Disputes (${disputes.data?.items.length ?? 0})`],
-            ['orders', 'Orders & Audit']
+            ['all', t('filterAll')],
+            ['accounts', `${t('usersKpi')} (${users.data?.items.length ?? 0})`],
+            ['products', `${t('myProducts')} (${products.data?.items.length ?? 0})`],
+            ['payments', t('paymentLabel')],
+            ['disputes', `${t('orderDisputes')} (${disputes.data?.items.length ?? 0})`],
+            ['orders', t('orders')]
           ] as const
         ).map(([key, label]) => (
           <Pressable
@@ -246,19 +246,19 @@ function AdminDashboard() {
       {section === 'all' ? (
         <SurfaceCard>
           <PageTitle
-            title="Commission settings"
-            subtitle="Applies to new orders. Existing orders keep their original rate."
+            title={t('commissionSettings')}
+            subtitle={t('commissionSettingsSub')}
           />
           {settings.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {settings.error ? <Notice tone="error" message={settings.error} /> : null}
           <FormField
-            label="Commission percent (0–50%)"
+            label={t('commissionPercentLabel')}
             value={commissionPercent}
             onChangeText={setCommissionPercent}
             keyboardType="decimal-pad"
           />
           <PrimaryButton
-            label="Save commission rate"
+            label={t('saveCommissionRate')}
             size="sm"
             disabled={
               !commissionPercent ||
@@ -273,13 +273,13 @@ function AdminDashboard() {
 
       {showSection('accounts') ? (
         <>
-          <PageTitle title="Accounts & trust verification" subtitle="Search users, review documents, verify/suspend, or issue recovery codes." />
+          <PageTitle title={t('accountsTrustTitle')} subtitle={t('accountsTrustSub')} />
           <SurfaceCard style={styles.card}>
             <FormField
-              label="Search users"
+              label={t('searchUsers')}
               value={userSearch}
               onChangeText={setUserSearch}
-              placeholder="Name, phone, email, farm, region…"
+              placeholder={t('searchUsersPlaceholder')}
               icon="search-outline"
             />
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
@@ -294,7 +294,7 @@ function AdminDashboard() {
                     color={userStatusFilter === statusKey ? colors.white : colors.textSecondary}
                     style={styles.tabText}
                   >
-                    {statusKey.toUpperCase()}
+                    {statusKey === 'all' ? t('filterAll') : tStatus(statusKey).toUpperCase()}
                   </AppText>
                 </Pressable>
               ))}
@@ -304,7 +304,7 @@ function AdminDashboard() {
           {users.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {users.error ? <Notice tone="error" message={users.error} /> : null}
           {!users.loading && !users.error && users.data && !users.data.items.length ? (
-            <Notice message="No matching accounts found." />
+            <Notice message={t('noMatchingAccounts')} />
           ) : null}
           {users.data?.items.map(user => {
             const docUri = resolveMediaUrl(user.verificationDocUrl);
@@ -314,12 +314,12 @@ function AdminDashboard() {
                   <AppText variant="title" style={styles.flexBtn}>{user.fullName}</AppText>
                   <View style={styles.statusTag}>
                     <AppText variant="micro" color={colors.primaryDark}>
-                      {user.accountStatus.toUpperCase()}
+                      {tStatus(user.accountStatus).toUpperCase()}
                     </AppText>
                   </View>
                 </View>
                 <AppText variant="caption" color={colors.muted}>
-                  {user.role.toUpperCase()} · {user.phoneNumber} · {user.region || 'Region not set'}
+                  {tRole(user.role).toUpperCase()} · {user.phoneNumber} · {user.region || '—'}
                 </AppText>
                 {user.farmName || user.businessName ? (
                   <AppText variant="caption" color={colors.textSecondary}>
@@ -329,7 +329,7 @@ function AdminDashboard() {
                 {docUri ? (
                   <View style={styles.docBox}>
                     <AppText variant="caption" color={colors.primaryDark}>
-                      Document: {user.verificationDocLabel || 'Verification attachment'}
+                      {t('verificationDoc')}: {user.verificationDocLabel || '—'}
                     </AppText>
                     <Image source={{ uri: docUri }} style={styles.docThumb} resizeMode="cover" />
                   </View>
@@ -337,7 +337,7 @@ function AdminDashboard() {
                 <View style={styles.btnRow}>
                   {user.accountStatus !== 'verified' ? (
                     <PrimaryButton
-                      label="Verify"
+                      label={t('verifyBtn')}
                       icon="checkmark-circle-outline"
                       size="sm"
                       style={styles.flexBtn}
@@ -346,14 +346,14 @@ function AdminDashboard() {
                   ) : null}
                   {user.role !== 'admin' && user.accountStatus !== 'suspended' ? (
                     <PrimaryButton
-                      label="Suspend"
+                      label={t('suspendBtn')}
                       variant="danger"
                       size="sm"
                       onPress={() =>
                         confirmAction(
-                          'Suspend this account?',
-                          'Active orders and deliveries must be resolved first. The account will lose access to Agri Connect.',
-                          'Suspend',
+                          t('suspendBtn'),
+                          user.fullName,
+                          t('suspendBtn'),
                           () => {
                             void action(`/admin/users/${user._id}/status`, { accountStatus: 'suspended' });
                           }
@@ -363,7 +363,7 @@ function AdminDashboard() {
                   ) : null}
                   {user.role !== 'admin' ? (
                     <PrimaryButton
-                      label="Reset PIN"
+                      label={t('resetPinBtn')}
                       variant="outline"
                       size="sm"
                       onPress={() => {
@@ -393,11 +393,11 @@ function AdminDashboard() {
 
       {showSection('products') ? (
         <>
-          <PageTitle title="Product moderation" />
+          <PageTitle title={t('productModeration')} />
           {products.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {products.error ? <Notice tone="error" message={products.error} /> : null}
           {!products.loading && !products.error && products.data && !products.data.items.length ? (
-            <Notice message="No product listings are waiting for review." />
+            <Notice message={t('noPendingProducts')} />
           ) : null}
           {products.data?.items.map(product => {
             const thumb = resolveMediaUrl(product.imageUrls?.[0]);
@@ -414,10 +414,10 @@ function AdminDashboard() {
                   <View style={styles.productMeta}>
                     <AppText variant="title">{product.name}</AppText>
                     <AppText variant="label" color={colors.primary}>
-                      {product.pricePerUnit.toLocaleString()} ETB / {product.unit}
+                      {product.pricePerUnit.toLocaleString()} {t('etb')} / {product.unit}
                     </AppText>
                     <AppText variant="caption" color={colors.muted}>
-                      {product.farmer?.fullName}{product.category ? ` · ${product.category}` : ''}
+                      {product.farmer?.fullName}{product.category ? ` · ${tCategory(product.category)}` : ''}
                     </AppText>
                   </View>
                 </View>
@@ -428,21 +428,21 @@ function AdminDashboard() {
                 ) : null}
                 <View style={styles.btnRow}>
                   <PrimaryButton
-                    label="Approve listing"
+                    label={t('approveListing')}
                     icon="checkmark-outline"
                     size="sm"
                     style={styles.flexBtn}
                     onPress={() => void action(`/admin/products/${product._id}/moderation`, { status: 'active' })}
                   />
                   <PrimaryButton
-                    label="Reject"
+                    label={t('reject')}
                     variant="danger"
                     size="sm"
                     onPress={() =>
                       confirmAction(
-                        'Reject this listing?',
-                        'The listing will stay out of the buyer marketplace. The farmer can edit and resubmit it.',
-                        'Reject listing',
+                        t('reject'),
+                        product.name,
+                        t('reject'),
                         () => {
                           void action(`/admin/products/${product._id}/moderation`, { status: 'rejected' });
                         }
@@ -458,7 +458,7 @@ function AdminDashboard() {
 
       {showSection('payments') ? (
         <>
-          <PageTitle title="Payment review" subtitle="Verify settlement against provider or bank records." />
+          <PageTitle title={t('paymentReview')} subtitle={t('paymentReviewSub')} />
           {payments.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {payments.error ? <Notice tone="error" message={payments.error} /> : null}
           {payments.data?.items
@@ -466,26 +466,26 @@ function AdminDashboard() {
             .map(payment => (
               <SurfaceCard key={payment._id} style={styles.card}>
                 <AppText variant="title">
-                  {payment.order?.productName} · {payment.amount.toLocaleString()} ETB
+                  {payment.order?.productName} · {payment.amount.toLocaleString()} {t('etb')}
                 </AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  {payment.method.replaceAll('_', ' ')} · {payment.buyer?.fullName}
+                  {payment.method === 'manual_transfer' ? t('manualTransfer') : t('cashOnDelivery')} · {payment.buyer?.fullName}
                 </AppText>
                 {payment.proofUrl ? (
                   <AppText variant="caption" color={colors.info}>
-                    Reference: {payment.proofUrl}
+                    {payment.proofUrl}
                   </AppText>
                 ) : null}
                 <View style={styles.btnRow}>
                   <PrimaryButton
-                    label="Confirm payment"
+                    label={t('confirmPayment')}
                     size="sm"
                     style={styles.flexBtn}
                     onPress={() =>
                       confirmAction(
-                        'Verify this payment?',
-                        'Confirm that you checked the bank or provider settlement independently.',
-                        'Verify payment',
+                        t('confirmPayment'),
+                        payment.order?.productName ?? '',
+                        t('confirm'),
                         () => {
                           void action(`/admin/payments/${payment._id}/review`, { status: 'verified' });
                         }
@@ -493,14 +493,14 @@ function AdminDashboard() {
                     }
                   />
                   <PrimaryButton
-                    label="Reject"
+                    label={t('reject')}
                     variant="danger"
                     size="sm"
                     onPress={() =>
                       confirmAction(
-                        'Reject payment record?',
-                        'The buyer can submit a corrected payment record for this order.',
-                        'Reject',
+                        t('reject'),
+                        payment.order?.productName ?? '',
+                        t('reject'),
                         () => {
                           void action(`/admin/payments/${payment._id}/review`, {
                             status: 'rejected',
@@ -517,20 +517,20 @@ function AdminDashboard() {
             .filter(payment => payment.status === 'verified' && payment.order?.status === 'disputed')
             .map(payment => (
               <SurfaceCard key={`refund-${payment._id}`} style={styles.card}>
-                <AppText variant="title">Record refund · {payment.order?.productName}</AppText>
+                <AppText variant="title">{t('recordCompletedRefund')} · {payment.order?.productName}</AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  {payment.amount.toLocaleString()} ETB · {payment.buyer?.fullName}
+                  {payment.amount.toLocaleString()} {t('etb')} · {payment.buyer?.fullName}
                 </AppText>
-                <FormField label="Bank or provider refund reference" value={refundReference} onChangeText={setRefundReference} />
+                <FormField label={t('transferRefOrUrl')} value={refundReference} onChangeText={setRefundReference} />
                 <PrimaryButton
-                  label="Record completed refund"
+                  label={t('recordCompletedRefund')}
                   size="sm"
                   disabled={refundReference.trim().length < 3}
                   onPress={() =>
                     confirmAction(
-                      'Record this completed refund?',
-                      'Only continue after you have transferred the refund using your bank or payment provider.',
-                      'Record refund',
+                      t('recordCompletedRefund'),
+                      payment.order?.productName ?? '',
+                      t('confirm'),
                       () => {
                         void action(`/admin/payments/${payment._id}/refund`, {
                           refundReference: refundReference.trim()
@@ -548,33 +548,33 @@ function AdminDashboard() {
 
       {showSection('disputes') ? (
         <>
-          <PageTitle title="Order disputes" />
+          <PageTitle title={t('orderDisputes')} />
           {disputes.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {disputes.error ? <Notice tone="error" message={disputes.error} /> : null}
           {!disputes.loading && !disputes.error && disputes.data && !disputes.data.items.length ? (
-            <Notice message="No open order disputes." />
+            <Notice message={t('noOpenDisputes')} />
           ) : null}
           {disputes.data?.items.map(dispute => (
             <SurfaceCard key={dispute._id} style={styles.card}>
               <AppText variant="title">
-                {dispute.productName} · {dispute.subtotal.toLocaleString()} ETB
+                {dispute.productName} · {dispute.subtotal.toLocaleString()} {t('etb')}
               </AppText>
               <AppText variant="caption" color={colors.muted}>
                 {dispute.buyer?.fullName} ↔ {dispute.farmer?.fullName}
               </AppText>
               <AppText>{dispute.disputeReason}</AppText>
               <AppText variant="caption" color={colors.muted}>
-                Status before dispute: {dispute.disputePreviousStatus?.replaceAll('_', ' ') || 'unknown'}
+                {tStatus(dispute.disputePreviousStatus)}
               </AppText>
               <PrimaryButton
-                label="Resolve: complete order"
+                label={t('confirmDeliveryReceived')}
                 size="sm"
                 disabled={dispute.paymentStatus !== 'verified' || dispute.disputePreviousStatus !== 'delivered'}
                 onPress={() =>
                   confirmAction(
-                    'Complete this order?',
-                    'This closes the dispute and records a completed sale.',
-                    'Complete order',
+                    t('confirmDeliveryReceived'),
+                    dispute.productName,
+                    t('confirm'),
                     () => {
                       void action(`/admin/disputes/${dispute._id}/resolve`, { resolution: 'complete_order' });
                     }
@@ -583,15 +583,15 @@ function AdminDashboard() {
               />
               <View style={styles.btnRow}>
                 <PrimaryButton
-                  label="Resume order"
+                  label={t('confirm')}
                   variant="secondary"
                   size="sm"
                   style={styles.flexBtn}
                   onPress={() =>
                     confirmAction(
-                      'Resume this order?',
-                      'The order will return to its status before the dispute was opened.',
-                      'Resume order',
+                      t('confirm'),
+                      dispute.productName,
+                      t('confirm'),
                       () => {
                         void action(`/admin/disputes/${dispute._id}/resolve`, { resolution: 'resume_order' });
                       }
@@ -599,14 +599,14 @@ function AdminDashboard() {
                   }
                 />
                 <PrimaryButton
-                  label="Cancel order"
+                  label={t('cancel')}
                   variant="danger"
                   size="sm"
                   onPress={() =>
                     confirmAction(
-                      'Cancel this disputed order?',
-                      'The order will be closed. Stock is returned only if the goods are still at the farm; verified payments must be refunded first.',
-                      'Cancel order',
+                      t('cancel'),
+                      dispute.productName,
+                      t('cancel'),
                       () => {
                         void action(`/admin/disputes/${dispute._id}/resolve`, { resolution: 'cancel_order' });
                       }
@@ -621,42 +621,42 @@ function AdminDashboard() {
 
       {showSection('orders') ? (
         <>
-          <PageTitle title="Recent platform orders" subtitle="Fulfillment and payment status across buyers and farmers." />
+          <PageTitle title={t('recentPlatformOrders')} subtitle={t('recentPlatformOrdersSub')} />
           {orders.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {orders.error ? <Notice tone="error" message={orders.error} /> : null}
           {!orders.loading && !orders.error && orders.data && !orders.data.items.length ? (
-            <Notice message="No platform orders have been placed yet." />
+            <Notice message={t('noPlatformOrders')} />
           ) : null}
           {orders.data?.items.slice(0, 30).map(order => (
             <SurfaceCard key={order._id} style={styles.card}>
               <AppText variant="title">
-                {order.productName} · {order.subtotal.toLocaleString()} ETB
+                {order.productName} · {order.subtotal.toLocaleString()} {t('etb')}
               </AppText>
               <AppText variant="caption" color={colors.textSecondary}>
-                {order.buyer?.fullName || 'Buyer'} → {order.farmer?.fullName || 'Farmer'}
+                {order.buyer?.fullName || t('buyerPrefix')} → {order.farmer?.fullName || t('farmerPrefix')}
               </AppText>
               {order.commissionAmount !== undefined && order.farmerEarnings !== undefined ? (
                 <AppText variant="caption" color={colors.primaryDark}>
-                  Commission: {order.commissionAmount.toLocaleString()} ETB
-                  {order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''} · Farmer share:{' '}
-                  {order.farmerEarnings.toLocaleString()} ETB
+                  {t('commissionLabel')}: {order.commissionAmount.toLocaleString()} {t('etb')}
+                  {order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''} · {t('farmerShareLabel')}:{' '}
+                  {order.farmerEarnings.toLocaleString()} {t('etb')}
                 </AppText>
               ) : null}
               <AppText variant="caption" color={colors.muted}>
-                Order: {order.status.replaceAll('_', ' ')} · Payment: {order.paymentStatus} ·{' '}
+                {t('orders')}: {tStatus(order.status)} · {t('paymentLabel')}: {tStatus(order.paymentStatus)} ·{' '}
                 {new Date(order.createdAt).toLocaleDateString()}
               </AppText>
             </SurfaceCard>
           ))}
 
-          <PageTitle title="Administrator audit trail" subtitle="Recent account, listing, payment, refund, and dispute actions." />
+          <PageTitle title={t('adminAuditTrail')} subtitle={t('adminAuditSub')} />
           {audit.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {audit.error ? <Notice tone="error" message={audit.error} /> : null}
           {audit.data?.items.map(event => (
             <SurfaceCard key={event._id} style={styles.card}>
               <AppText variant="label">{event.action.replaceAll('_', ' ')}</AppText>
               <AppText variant="caption" color={colors.textSecondary}>
-                {event.resource} · {event.resourceId} · {event.actor?.fullName || 'Administrator'}
+                {event.resource} · {event.resourceId} · {event.actor?.fullName || tRole('admin')}
               </AppText>
               <AppText variant="caption" color={colors.muted}>
                 {new Date(event.createdAt).toLocaleString()}
@@ -666,8 +666,8 @@ function AdminDashboard() {
         </>
       ) : null}
 
-      <PrimaryButton label="Refresh dashboard" variant="outline" icon="refresh-outline" onPress={refresh} />
-      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+      <PrimaryButton label={t('refreshDashboard')} variant="outline" icon="refresh-outline" onPress={refresh} />
+      <PrimaryButton label={t('signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
     </AppScreen>
   );
 }

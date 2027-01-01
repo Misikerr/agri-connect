@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { rateLimit } from 'express-rate-limit';
 import { config } from './config.js';
 import { notFound, errorHandler } from './middleware/errors.js';
@@ -17,6 +19,7 @@ import { marketRouter } from './routes/market.js';
 import { serveUploadedImage, uploadsDir, uploadsRouter } from './routes/uploads.js';
 
 export const app = express();
+const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 
 const allowedOrigins = config.CLIENT_ORIGIN.split(',').map(value => value.trim()).filter(Boolean);
 
@@ -24,6 +27,7 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: allowedOrigins.includes('*') ? true : allowedOrigins, credentials: false }));
+app.use(express.static(publicDir, { maxAge: '1h', index: 'index.html' }));
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', index: false }));
 app.get('/uploads/:filename', serveUploadedImage);
 app.use('/api/uploads', express.json({ limit: '16mb' }), uploadsRouter);

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Agri Connect",
     "slug": "agri-connect",
-    "version": "1.0.0",
+    "version": "1.0.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "agriconnect",
@@ -32,6 +32,7 @@
     },
     "android": {
       "package": "com.agriconnect.app",
+      "versionCode": 3,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#126841"

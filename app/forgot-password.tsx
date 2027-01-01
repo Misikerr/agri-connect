@@ -9,9 +9,11 @@ import { PageTitle } from '@/components/PageTitle';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { apiRequest, ApiError } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function ForgotPasswordScreen() {
+  const { t } = useLanguage();
   const [login, setLogin] = useState('');
   const [fullName, setFullName] = useState('');
   const [code, setCode] = useState('');
@@ -88,11 +90,11 @@ export default function ForgotPasswordScreen() {
   }
 
   return (
-    <AppScreen headerTitle="Recover password" showBack onBack={() => router.replace('/login')}>
+    <AppScreen headerTitle={t('recoverPassword')} showBack onBack={() => router.replace('/login')}>
       <PageTitle
-        eyebrow="Account recovery"
-        title="Reset your password"
-        subtitle="Verify your registered phone or email and full name to set a new password."
+        eyebrow={t('accountRecovery')}
+        title={t('resetYourPassword')}
+        subtitle={t('recoverSubtitle')}
       />
 
       {error ? <Notice tone="error" message={error} /> : null}
@@ -101,24 +103,24 @@ export default function ForgotPasswordScreen() {
       {step === 'request' ? (
         <SurfaceCard>
           <FormField
-            label="Phone number or email"
+            label={t('phoneOrEmail')}
             value={login}
             onChangeText={setLogin}
             autoCapitalize="none"
             keyboardType="email-address"
             icon="person-outline"
-            placeholder="09…, +251…, or you@example.com"
+            placeholder={t('phonePlaceholder')}
           />
           <FormField
-            label="Full name on account"
+            label={t('fullNameOnAccount')}
             value={fullName}
             onChangeText={setFullName}
             autoCapitalize="words"
             icon="id-card-outline"
-            placeholder="Enter the full name you signed up with"
+            placeholder={t('fullNamePlaceholder')}
           />
           <PrimaryButton
-            label={busy ? 'Checking account…' : 'Get recovery code'}
+            label={busy ? t('checkingAccount') : t('getRecoveryCode')}
             icon="key-outline"
             loading={busy}
             disabled={busy}
@@ -132,11 +134,11 @@ export default function ForgotPasswordScreen() {
           {issuedCode ? (
             <Notice
               tone="info"
-              message={`Your 6-digit recovery code is: ${issuedCode} (valid for 15 minutes).`}
+              message={t('recoveryCodeBanner', { code: issuedCode })}
             />
           ) : null}
           <FormField
-            label="6-digit recovery code"
+            label={t('sixDigitCode')}
             value={code}
             onChangeText={setCode}
             keyboardType="number-pad"
@@ -145,28 +147,28 @@ export default function ForgotPasswordScreen() {
             placeholder="123456"
           />
           <FormField
-            label="New password (4+ characters)"
+            label={t('newPasswordLabel')}
             value={newPassword}
             onChangeText={setNewPassword}
             secureTextEntry
             icon="lock-closed-outline"
           />
           <FormField
-            label="Confirm new password"
+            label={t('confirmNewPassword')}
             value={confirmPassword}
             onChangeText={setConfirmPassword}
             secureTextEntry
             icon="lock-closed-outline"
           />
           <PrimaryButton
-            label={busy ? 'Updating password…' : 'Reset password'}
+            label={busy ? t('updatingPassword') : t('resetPasswordBtn')}
             icon="checkmark-circle-outline"
             loading={busy}
             disabled={busy}
             onPress={() => void submitReset()}
           />
           <PrimaryButton
-            label="Request a new code"
+            label={t('requestNewCode')}
             variant="outline"
             size="sm"
             disabled={busy}
@@ -184,7 +186,7 @@ export default function ForgotPasswordScreen() {
       {step === 'done' ? (
         <SurfaceCard>
           <PrimaryButton
-            label="Back to sign in"
+            label={t('backToSignIn')}
             icon="log-in-outline"
             onPress={() => router.replace('/login')}
           />
@@ -192,9 +194,9 @@ export default function ForgotPasswordScreen() {
       ) : null}
 
       <View style={styles.footer}>
-        <AppText color={colors.muted}>Remembered your password? </AppText>
+        <AppText color={colors.muted}>{t('rememberedPassword')} </AppText>
         <AppText variant="label" color={colors.primary} onPress={() => router.replace('/login')}>
-          Sign in
+          {t('signIn')}
         </AppText>
       </View>
     </AppScreen>

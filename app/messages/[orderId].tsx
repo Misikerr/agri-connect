@@ -10,6 +10,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -23,6 +24,7 @@ interface MessageItem {
 export default function OrderChatPage() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const { user } = useSession();
+  const { t } = useLanguage();
   const { data, loading, error, reload } = useResource<{ items: MessageItem[] }>(`/messages/${orderId}`, Boolean(orderId));
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,17 +54,17 @@ export default function OrderChatPage() {
   }
 
   return (
-    <AppScreen headerTitle="Order conversation" showBack>
+    <AppScreen headerTitle={t('orderChatEyebrow')} showBack>
       <PageTitle
-        eyebrow="Order chat"
-        title="Messages"
-        subtitle="Only the buyer and farmer on this order can read this conversation."
+        eyebrow={t('orderChatEyebrow')}
+        title={t('messages')}
+        subtitle={t('orderChatSub')}
       />
       {error ? <Notice tone="error" message={error} /> : null}
       {feedback ? <Notice tone="error" message={feedback} /> : null}
       {loading ? <ActivityIndicator color={colors.primary} /> : null}
       {!loading && !data?.items.length ? (
-        <Notice message="No messages yet. Send a question about pickup, quality, or delivery." />
+        <Notice message={t('noMessagesYet')} />
       ) : null}
 
       <View style={styles.thread}>
@@ -86,15 +88,15 @@ export default function OrderChatPage() {
 
       <SurfaceCard style={styles.composer}>
         <FormField
-          label="Write a message"
+          label={t('writeMessage')}
           value={body}
           onChangeText={setBody}
           multiline
           maxLength={2000}
-          placeholder="Ask about harvest readiness, packaging, or delivery…"
+          placeholder={t('messagePlaceholder')}
         />
         <PrimaryButton
-          label={busy ? 'Sending…' : 'Send message'}
+          label={busy ? t('sendingMessage') : t('sendMessageBtn')}
           icon="send-outline"
           loading={busy}
           disabled={busy || !body.trim()}

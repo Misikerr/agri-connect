@@ -8,6 +8,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 interface NotificationItem {
@@ -20,6 +21,7 @@ interface NotificationItem {
 }
 
 export default function NotificationsPage() {
+  const { t } = useLanguage();
   const { data, loading, error, reload } = useResource<{ items: NotificationItem[]; unread: number }>('/notifications');
 
   async function markRead(id: string) {
@@ -34,31 +36,31 @@ export default function NotificationsPage() {
 
   return (
     <AppScreen
-      headerTitle="Notifications"
+      headerTitle={t('notificationsTitle')}
       showBack
       rightAction={
-        <Pressable onPress={reload} style={styles.iconBtn} accessibilityLabel="Refresh notifications">
+        <Pressable onPress={reload} style={styles.iconBtn} accessibilityLabel={t('refresh')}>
           <Ionicons name="refresh-outline" size={20} color={colors.text} />
         </Pressable>
       }
     >
       <PageTitle
-        eyebrow="Updates"
-        title="Notifications"
-        subtitle={`${data?.unread ?? 0} unread`}
+        eyebrow={t('updatesEyebrow')}
+        title={t('notificationsTitle')}
+        subtitle={t('unreadCount', { count: data?.unread ?? 0 })}
       />
       {error ? <Notice tone="error" message={error} /> : null}
       {loading ? <ActivityIndicator color={colors.primary} /> : null}
       {data?.unread ? (
         <PrimaryButton
-          label="Mark all as read"
+          label={t('markAllRead')}
           icon="checkmark-done-outline"
           variant="secondary"
           size="sm"
           onPress={() => void markAll().catch(reload)}
         />
       ) : null}
-      {!loading && !data?.items.length ? <Notice message="You’re all caught up." /> : null}
+      {!loading && !data?.items.length ? <Notice message={t('allCaughtUp')} /> : null}
       {data?.items.map(item => (
         <Pressable key={item._id} onPress={() => !item.readAt && void markRead(item._id).catch(reload)}>
           <SurfaceCard variant={item.readAt ? 'elevated' : 'tinted'} style={styles.card}>
@@ -80,7 +82,7 @@ export default function NotificationsPage() {
           </SurfaceCard>
         </Pressable>
       ))}
-      <PrimaryButton label="Refresh" variant="outline" icon="refresh-outline" onPress={reload} />
+      <PrimaryButton label={t('refresh')} variant="outline" icon="refresh-outline" onPress={reload} />
     </AppScreen>
   );
 }

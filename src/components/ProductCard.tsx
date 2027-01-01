@@ -3,10 +3,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { AppText } from '@/components/AppText';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { resolveMediaUrl } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import type { ProductSummary } from '@/types/marketplace';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 export function ProductCard({ product, onPress }: { product: ProductSummary; onPress: () => void }) {
+  const { t, tCategory } = useLanguage();
   const imageUri = resolveMediaUrl(product.imageUrls?.[0]);
 
   return (
@@ -29,14 +31,14 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
             <View style={styles.placeholder}>
               <Ionicons name="leaf-outline" size={34} color={colors.primary} />
               <AppText variant="caption" color={colors.primaryDark}>
-                {product.category}
+                {tCategory(product.category)}
               </AppText>
             </View>
           )}
           <View style={styles.topBadges}>
             <View style={styles.categoryPill}>
               <AppText variant="micro" color={colors.primaryDark}>
-                {product.category.toUpperCase()}
+                {tCategory(product.category).toUpperCase()}
               </AppText>
             </View>
             {product.grade ? (
@@ -56,7 +58,7 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
             </AppText>
             <View style={styles.priceBadge}>
               <AppText variant="label" color={colors.primaryDark}>
-                {product.pricePerUnit.toLocaleString()} ETB
+                {product.pricePerUnit.toLocaleString()} {t('etb')}
               </AppText>
               <AppText variant="micro" color={colors.muted}>
                 / {product.unit}
@@ -72,7 +74,7 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
             <View style={styles.metaChip}>
               <Ionicons name="cube-outline" size={14} color={colors.primary} />
               <AppText variant="caption" color={colors.textSecondary}>
-                {product.quantityAvailable.toLocaleString()} {product.unit} left · Min {product.minimumOrder}
+                {t('leftMinOrder', { qty: product.quantityAvailable.toLocaleString(), unit: product.unit, min: product.minimumOrder })}
               </AppText>
             </View>
             <View style={styles.metaChip}>
@@ -91,12 +93,12 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
                 color={product.farmer?.accountStatus === 'verified' ? colors.primary : colors.muted}
               />
               <AppText variant="caption" color={colors.textSecondary} numberOfLines={1} style={styles.farmerName}>
-                {product.farmer?.farmName || product.farmer?.fullName || 'Verified local farmer'}
+                {product.farmer?.farmName || product.farmer?.fullName || t('verifiedLocalFarmer')}
               </AppText>
             </View>
             <View style={styles.viewCta}>
               <AppText variant="caption" color={colors.primary} style={styles.viewCtaText}>
-                View
+                {t('view')}
               </AppText>
               <Ionicons name="chevron-forward" size={14} color={colors.primary} />
             </View>

@@ -11,6 +11,7 @@ import { ProductImagePicker } from '@/components/ProductImagePicker';
 import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { authenticatedRequest, ApiError } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -27,6 +28,7 @@ export default function NewProductScreen() {
 
 function NewProductForm() {
   const { user } = useSession();
+  const { t, tCategory } = useLanguage();
   const params = useLocalSearchParams<{ id?: string }>();
   const editId = typeof params.id === 'string' ? params.id : undefined;
 
@@ -156,11 +158,11 @@ function NewProductForm() {
     Boolean(values.region.trim());
 
   return (
-    <AppScreen headerTitle={editId ? 'Edit product' : 'New product'} showBack onBack={() => router.replace('/farmer')}>
+    <AppScreen headerTitle={editId ? t('editProductTitle') : t('newProductTitle')} showBack onBack={() => router.replace('/farmer')}>
       <PageTitle
-        eyebrow="Farmer Studio"
-        title={editId ? 'Update your harvest listing' : 'Publish fresh produce'}
-        subtitle="Add clear photos and accurate stock details so buyers can order with confidence."
+        eyebrow={t('farmerStudio')}
+        title={editId ? t('updateHarvestListing') : t('publishFreshProduce')}
+        subtitle={t('productFormSub')}
       />
 
       {loading ? <ActivityIndicator size="large" color={colors.primary} /> : null}
@@ -170,16 +172,16 @@ function NewProductForm() {
       <ProductImagePicker images={imageUrls} onChange={setImageUrls} />
 
       <SurfaceCard>
-        <AppText variant="title">Product details</AppText>
+        <AppText variant="title">{t('productDetailsTitle')}</AppText>
         <FormField
-          label="Product name"
+          label={t('productName')}
           value={values.name}
           onChangeText={field('name')}
-          placeholder="e.g. Fresh Roma Tomatoes"
+          placeholder={t('productName')}
           icon="leaf-outline"
         />
         <View style={styles.chipSection}>
-          <AppText variant="label" color={colors.textSecondary}>Category</AppText>
+          <AppText variant="label" color={colors.textSecondary}>{t('category')}</AppText>
           <View style={styles.chips}>
             {quickCategories.map(cat => {
               const active = values.category.toLowerCase() === cat.toLowerCase();
@@ -190,42 +192,42 @@ function NewProductForm() {
                   style={[styles.chip, active && styles.chipActive]}
                 >
                   <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
-                    {cat}
+                    {tCategory(cat)}
                   </AppText>
                 </Pressable>
               );
             })}
           </View>
           <FormField
-            label="Or enter custom category"
+            label={t('customCategory')}
             value={values.category}
             onChangeText={field('category')}
-            placeholder="Vegetables, grains, fruit…"
+            placeholder={t('category')}
           />
         </View>
         <FormField
-          label="Description"
+          label={t('description')}
           value={values.description}
           onChangeText={field('description')}
           multiline
           numberOfLines={4}
-          placeholder="Describe harvest freshness, variety, packaging, and pickup readiness."
+          placeholder={t('description')}
         />
         <FormField
-          label="Quality grade (optional)"
+          label={t('qualityGradeOptional')}
           value={values.grade}
           onChangeText={field('grade')}
-          placeholder="e.g. Grade A, Organic, Washed"
+          placeholder="Grade A"
           icon="ribbon-outline"
         />
       </SurfaceCard>
 
       <SurfaceCard>
-        <AppText variant="title">Pricing & inventory</AppText>
+        <AppText variant="title">{t('pricingInventory')}</AppText>
         <View style={styles.row}>
           <View style={styles.half}>
             <FormField
-              label="Price per unit (ETB)"
+              label={t('pricePerUnit')}
               value={values.pricePerUnit}
               onChangeText={field('pricePerUnit')}
               keyboardType="decimal-pad"
@@ -235,7 +237,7 @@ function NewProductForm() {
           </View>
           <View style={styles.half}>
             <FormField
-              label="Available stock"
+              label={t('availableStock')}
               value={values.quantityAvailable}
               onChangeText={field('quantityAvailable')}
               keyboardType="numeric"
@@ -246,7 +248,7 @@ function NewProductForm() {
         </View>
 
         <View style={styles.chipSection}>
-          <AppText variant="label" color={colors.textSecondary}>Selling unit</AppText>
+          <AppText variant="label" color={colors.textSecondary}>{t('sellingUnit')}</AppText>
           <View style={styles.chips}>
             {quickUnits.map(u => {
               const active = values.unit.toLowerCase() === u.toLowerCase();
@@ -263,11 +265,11 @@ function NewProductForm() {
 
         <View style={styles.row}>
           <View style={styles.half}>
-            <FormField label="Unit label" value={values.unit} onChangeText={field('unit')} placeholder="kg, crate…" />
+            <FormField label={t('unitLabel')} value={values.unit} onChangeText={field('unit')} placeholder="kg, crate…" />
           </View>
           <View style={styles.half}>
             <FormField
-              label="Minimum order"
+              label={t('minimumOrderLabel')}
               value={values.minimumOrder}
               onChangeText={field('minimumOrder')}
               keyboardType="numeric"
@@ -278,27 +280,27 @@ function NewProductForm() {
       </SurfaceCard>
 
       <SurfaceCard>
-        <AppText variant="title">Farm location</AppText>
-        <FormField label="Region" value={values.region} onChangeText={field('region')} icon="location-outline" />
+        <AppText variant="title">{t('farmLocation')}</AppText>
+        <FormField label={t('region')} value={values.region} onChangeText={field('region')} icon="location-outline" />
         <View style={styles.row}>
           <View style={styles.half}>
-            <FormField label="Zone (optional)" value={values.zone} onChangeText={field('zone')} />
+            <FormField label={t('deliveryZoneOptional')} value={values.zone} onChangeText={field('zone')} />
           </View>
           <View style={styles.half}>
-            <FormField label="Woreda (optional)" value={values.woreda} onChangeText={field('woreda')} />
+            <FormField label={t('woredaOptional')} value={values.woreda} onChangeText={field('woreda')} />
           </View>
         </View>
       </SurfaceCard>
 
       <View style={styles.actions}>
         <PrimaryButton
-          label={busy ? 'Saving…' : editId ? 'Save changes for review' : 'Submit listing for review'}
+          label={busy ? t('saving') : editId ? t('saveChangesForReview') : t('submitListingForReview')}
           icon={editId ? 'checkmark-circle-outline' : 'paper-plane-outline'}
           loading={busy}
           disabled={!canSubmit}
           onPress={() => void submit()}
         />
-        <PrimaryButton label="Back to dashboard" variant="outline" onPress={() => router.replace('/farmer')} />
+        <PrimaryButton label={t('backToDashboard')} variant="outline" onPress={() => router.replace('/farmer')} />
       </View>
     </AppScreen>
   );

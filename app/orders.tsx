@@ -46,10 +46,10 @@ function OrdersList() {
 
   return (
     <AppScreen
-      headerTitle="Orders"
+      headerTitle={t('orders')}
       showBack
       rightAction={
-        <Pressable onPress={reload} style={styles.refreshIcon} accessibilityLabel="Refresh orders">
+        <Pressable onPress={reload} style={styles.refreshIcon} accessibilityLabel={t('refresh')}>
           <Ionicons name="refresh-outline" size={20} color={colors.text} />
         </Pressable>
       }
@@ -57,7 +57,7 @@ function OrdersList() {
       <PageTitle
         eyebrow={t('marketplaceEyebrow')}
         title={t('orderTracking')}
-        subtitle="Follow requests, payments, delivery pricing, and handover PINs."
+        subtitle={t('ordersSubtitle')}
       />
 
       <View style={styles.filterTabs}>
@@ -68,7 +68,13 @@ function OrdersList() {
             style={[styles.filterTab, filter === tab && styles.filterTabActive]}
           >
             <AppText variant="caption" color={filter === tab ? colors.white : colors.textSecondary} style={styles.filterLabel}>
-              {tab.toUpperCase()}
+              {tab === 'all'
+                ? t('filterAll')
+                : tab === 'active'
+                  ? t('filterActive')
+                  : tab === 'completed'
+                    ? t('filterCompleted')
+                    : t('filterClosed')}
             </AppText>
           </Pressable>
         ))}
@@ -77,23 +83,24 @@ function OrdersList() {
       {loading ? <ActivityIndicator color={colors.primary} /> : null}
       {error ? <Notice tone="error" message={error} /> : null}
       {!loading && !error && !items.length ? (
-        <Notice message="No orders match this view yet. New requests will appear here." />
+        <Notice message={t('noOrdersMatch')} />
       ) : null}
 
       {items.map(order => (
         <OrderCard key={order._id} order={order} onChanged={reload} />
       ))}
 
-      <PrimaryButton label="Refresh orders" variant="outline" icon="refresh-outline" onPress={reload} />
+      <PrimaryButton label={t('refresh')} variant="outline" icon="refresh-outline" onPress={reload} />
     </AppScreen>
   );
 }
 
 function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () => void }) {
   const { user } = useSession();
-  const { t } = useLanguage();
+  const { t, tStatus } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
   const [offeredDeliveryFee, setOfferedDeliveryFee] = useState(order.deliveryFee ? String(order.deliveryFee) : '');
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>(
     order.paymentMethod ?? 'manual_transfer'
@@ -112,9 +119,11 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
     setFeedback('');
     try {
       await authenticatedRequest(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+      setFeedbackTone('success');
       setFeedback('Order updated.');
       onChanged();
     } catch (reason) {
+      setFeedbackTone('error');
       setFeedback(reason instanceof Error ? reason.message : 'The request could not be completed');
     } finally {
       setBusy(false);
@@ -127,7 +136,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
         <View style={styles.titleCol}>
           <AppText variant="title">{order.productName}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            {order.quantity} {order.unit} × {order.unitPrice.toLocaleString()} ETB
+            {order.quantity} {order.unit} × {order.unitPrice.toLocaleString()} {t('etb')}
           </AppText>
         </View>
         <StatusBadge status={order.status} />
@@ -135,33 +144,35 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
       <View style={styles.summaryGrid}>
         <View style={styles.summaryCell}>
-          <AppText variant="micro" color={colors.muted}>TOTAL</AppText>
-          <AppText variant="label" color={colors.primaryDark}>{order.subtotal.toLocaleString()} ETB</AppText>
+          <AppText variant="micro" color={colors.muted}>{t('totalLabel')}</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{order.subtotal.toLocaleString()} {t('etb')}</AppText>
         </View>
         <View style={styles.summaryCell}>
-          <AppText variant="micro" color={colors.muted}>PAYMENT</AppText>
+          <AppText variant="micro" color={colors.muted}>{t('paymentLabel')}</AppText>
           <AppText variant="label" style={styles.cap}>
-            {order.paymentStatus}
-            {order.paymentMethod ? ` · ${order.paymentMethod === 'cash_on_delivery' ? 'COD' : 'Transfer'}` : ''}
+            {tStatus(order.paymentStatus)}
+            {order.paymentMethod
+              ? ` · ${order.paymentMethod === 'cash_on_delivery' ? t('cashOnDelivery') : t('manualTransfer')}`
+              : ''}
           </AppText>
         </View>
         {user?.role === 'farmer' || user?.role === 'admin' ? (
           <>
             <View style={styles.summaryCell}>
               <AppText variant="micro" color={colors.muted}>
-                COMMISSION{order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''}
+                {t('commissionLabel')}{order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''}
               </AppText>
               <AppText variant="label" color={user?.role === 'farmer' ? colors.danger : colors.primaryDark}>
                 {user?.role === 'farmer' ? '-' : '+'}
-                {(order.commissionAmount ?? 0).toLocaleString()} ETB
+                {(order.commissionAmount ?? 0).toLocaleString()} {t('etb')}
               </AppText>
             </View>
             <View style={styles.summaryCell}>
               <AppText variant="micro" color={colors.muted}>
-                {user?.role === 'farmer' ? 'YOUR SHARE' : 'FARMER SHARE'}
+                {user?.role === 'farmer' ? t('yourShareLabel') : t('farmerShareLabel')}
               </AppText>
               <AppText variant="label" color={colors.primary}>
-                {(order.farmerEarnings ?? 0).toLocaleString()} ETB
+                {(order.farmerEarnings ?? 0).toLocaleString()} {t('etb')}
               </AppText>
             </View>
           </>
@@ -179,10 +190,10 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <View style={styles.infoLine}>
             <Ionicons name="car-outline" size={15} color={colors.muted} />
             <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
-              Transport: {order.delivery.status.replaceAll('_', ' ')}
+              {t('transportLabel')}: {tStatus(order.delivery.status)}
               {order.delivery.transporter ? ` · ${order.delivery.transporter.fullName}` : ''}
               {(order.deliveryFee ?? order.delivery.offeredFee ?? 0) > 0
-                ? ` · ${t('deliveryFeeLabel')}: ${(order.deliveryFee ?? order.delivery.offeredFee ?? 0).toLocaleString()} ETB`
+                ? ` · ${t('deliveryFeeLabel')}: ${(order.deliveryFee ?? order.delivery.offeredFee ?? 0).toLocaleString()} ${t('etb')}`
                 : ''}
             </AppText>
           </View>
@@ -191,7 +202,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <View style={styles.infoLine}>
             <Ionicons name="document-text-outline" size={15} color={colors.primary} />
             <AppText variant="caption" color={colors.primaryDark} style={styles.infoText}>
-              Handover note: {order.delivery.proofNote}
+              {t('handoverNoteLabel')}: {order.delivery.proofNote}
             </AppText>
           </View>
         ) : null}
@@ -199,7 +210,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <View style={styles.infoLine}>
             <Ionicons name="person-outline" size={15} color={colors.muted} />
             <AppText variant="caption" color={colors.textSecondary}>
-              Buyer: {order.buyer?.fullName} · {order.buyer?.phoneNumber}
+              {t('buyerPrefix')}: {order.buyer?.fullName} · {order.buyer?.phoneNumber}
             </AppText>
           </View>
         ) : null}
@@ -207,7 +218,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <View style={styles.infoLine}>
             <Ionicons name="leaf-outline" size={15} color={colors.muted} />
             <AppText variant="caption" color={colors.textSecondary}>
-              Farmer: {order.farmer?.farmName || order.farmer?.fullName} · {order.farmer?.phoneNumber}
+              {t('farmerPrefix')}: {order.farmer?.farmName || order.farmer?.fullName} · {order.farmer?.phoneNumber}
             </AppText>
           </View>
         ) : null}
@@ -216,7 +227,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
       {participant ? (
         <View style={styles.btnRow}>
           <PrimaryButton
-            label="Messages"
+            label={t('messages')}
             icon="chatbubble-outline"
             variant="secondary"
             size="sm"
@@ -224,7 +235,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             onPress={() => router.push(`/messages/${order._id}`)}
           />
           <PrimaryButton
-            label={user?.role === 'farmer' ? 'Call buyer' : 'Call farm'}
+            label={user?.role === 'farmer' ? t('callBuyer') : t('callFarm')}
             icon="call-outline"
             variant="outline"
             size="sm"
@@ -239,12 +250,12 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
         </View>
       ) : null}
 
-      {feedback ? <Notice message={feedback} tone={feedback === 'Order updated.' ? 'success' : 'error'} /> : null}
+      {feedback ? <Notice message={feedback} tone={feedbackTone} /> : null}
 
       {user?.role === 'farmer' && order.status === 'requested' ? (
         <View style={styles.btnRow}>
           <PrimaryButton
-            label="Accept order"
+            label={t('acceptOrder')}
             icon="checkmark-outline"
             size="sm"
             style={styles.flexBtn}
@@ -252,15 +263,15 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             onPress={() => void act(`/orders/${order._id}/decision`, 'PATCH', { decision: 'accept' })}
           />
           <PrimaryButton
-            label="Reject"
+            label={t('reject')}
             variant="danger"
             size="sm"
             disabled={busy}
             onPress={() =>
               confirmAction(
-                'Reject this order?',
-                'The buyer will be notified that you cannot fulfill this request.',
-                'Reject',
+                t('reject'),
+                order.productName,
+                t('reject'),
                 () => {
                   void act(`/orders/${order._id}/decision`, 'PATCH', { decision: 'reject' });
                 }
@@ -287,7 +298,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
       {user?.role === 'farmer' && (order.status === 'accepted' || order.status === 'processing') ? (
         <View style={styles.sectionBox}>
           <FormField
-            label="Suggested delivery fee in ETB (optional)"
+            label={t('suggestedDeliveryFee')}
             value={offeredDeliveryFee}
             onChangeText={setOfferedDeliveryFee}
             keyboardType="numeric"
@@ -295,7 +306,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             icon="car-outline"
           />
           <PrimaryButton
-            label="Mark ready for pickup"
+            label={t('markReadyForPickup')}
             icon="cube-outline"
             disabled={busy}
             onPress={() => {
@@ -312,18 +323,20 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
       {user?.role === 'buyer' && order.status === 'requested' ? (
         <View style={styles.sectionBox}>
           <AppText variant="caption" color={colors.textSecondary}>
-            Requested ({order.paymentMethod === 'manual_transfer' ? 'Manual transfer' : 'Cash on delivery'}). Waiting for the farmer to accept.
+            {t('waitingFarmerAcceptance', {
+              method: order.paymentMethod === 'manual_transfer' ? t('manualTransfer') : t('cashOnDelivery')
+            })}
           </AppText>
           <PrimaryButton
-            label="Cancel request"
+            label={t('cancelRequest')}
             variant="outline"
             size="sm"
             disabled={busy}
             onPress={() =>
               confirmAction(
-                'Cancel this request?',
-                'The farmer will be notified that you no longer need this order.',
-                'Cancel order',
+                t('cancelRequest'),
+                order.productName,
+                t('cancel'),
                 () => {
                   void act(`/orders/${order._id}/cancel`);
                 }
@@ -338,11 +351,11 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           {order.paymentStatus !== 'verified' ? (
             <Notice
               tone="info"
-              message="Payment must be verified before you can complete this order. Submit payment below, then confirm delivery after admin review."
+              message={t('verifyPaymentBeforeConfirm')}
             />
           ) : null}
           <PrimaryButton
-            label="Confirm delivery received"
+            label={t('confirmDeliveryReceived')}
             icon="checkmark-done-outline"
             disabled={busy || order.paymentStatus !== 'verified'}
             onPress={() => void act(`/orders/${order._id}/confirm-delivery`)}
@@ -352,7 +365,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
       {user?.role === 'buyer' && active && order.paymentStatus === 'unpaid' ? (
         <View style={styles.sectionBox}>
-          <AppText variant="label">Submit payment record</AppText>
+          <AppText variant="label">{t('submitPaymentRecord')}</AppText>
           <View style={styles.paymentTabs}>
             <Pressable
               disabled={order.status !== 'delivered'}
@@ -371,7 +384,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
                     : colors.textSecondary
                 }
               >
-                Cash on delivery{order.status !== 'delivered' ? ' (after delivery)' : ''}
+                {t('cashOnDelivery')}{order.status !== 'delivered' ? ` ${t('afterDeliverySuffix')}` : ''}
               </AppText>
             </Pressable>
             <Pressable
@@ -382,21 +395,21 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
                 variant="caption"
                 color={paymentMethod === 'manual_transfer' ? colors.white : colors.textSecondary}
               >
-                Manual transfer
+                {t('manualTransfer')}
               </AppText>
             </Pressable>
           </View>
           {paymentMethod === 'manual_transfer' ? (
             <FormField
-              label="Transfer reference or receipt URL"
+              label={t('transferRefOrUrl')}
               value={proofUrl}
               onChangeText={setProofUrl}
               autoCapitalize="none"
-              placeholder="e.g. CBE-FT26123456 or https://…"
+              placeholder="CBE-FT26123456"
             />
           ) : null}
           <PrimaryButton
-            label="Submit payment record"
+            label={t('submitPaymentRecord')}
             size="sm"
             disabled={
               busy ||
@@ -411,14 +424,14 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             }
           />
           <AppText variant="caption" color={colors.muted}>
-            Payment records stay unverified until an administrator confirms settlement.
+            {t('paymentVerifyNote')}
           </AppText>
         </View>
       ) : null}
 
       {user?.role === 'buyer' && order.status === 'completed' && !order.reviewed ? (
         <View style={styles.sectionBox}>
-          <AppText variant="label">Rate this order</AppText>
+          <AppText variant="label">{t('rateThisOrder')}</AppText>
           <View style={styles.stars}>
             {[1, 2, 3, 4, 5].map(value => (
               <Pressable key={value} onPress={() => setRating(value)} style={styles.starBtn}>
@@ -426,9 +439,9 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
               </Pressable>
             ))}
           </View>
-          <FormField label="Comment (optional)" value={reviewComment} onChangeText={setReviewComment} multiline />
+          <FormField label={t('commentOptional')} value={reviewComment} onChangeText={setReviewComment} multiline />
           <PrimaryButton
-            label="Submit review"
+            label={t('submitReview')}
             size="sm"
             disabled={busy}
             onPress={() =>
@@ -444,7 +457,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
       {user?.role === 'buyer' && order.reviewed ? (
         <AppText variant="caption" color={colors.primary}>
-          ✓ Review submitted. Thank you for sharing your experience.
+          {t('reviewSubmitted')}
         </AppText>
       ) : null}
 
@@ -453,19 +466,19 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <Pressable onPress={() => setShowDispute(value => !value)} style={styles.disputeToggle}>
             <Ionicons name="flag-outline" size={14} color={colors.muted} />
             <AppText variant="caption" color={colors.muted}>
-              {showDispute ? 'Hide dispute form' : 'Need help? Open a dispute'}
+              {showDispute ? t('hideDisputeForm') : t('needHelpDispute')}
             </AppText>
           </Pressable>
           {showDispute ? (
             <View style={styles.sectionBox}>
               <FormField
-                label="Dispute reason (min 10 characters)"
+                label={t('disputeReasonLabel')}
                 value={disputeReason}
                 onChangeText={setDisputeReason}
                 multiline
               />
               <PrimaryButton
-                label="Open a dispute"
+                label={t('openDispute')}
                 variant="danger"
                 size="sm"
                 disabled={busy || disputeReason.trim().length < 10}

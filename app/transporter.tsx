@@ -50,7 +50,7 @@ export default function TransporterHome() {
 
 function TransporterDashboard() {
   const { user, signOut } = useSession();
-  const { t } = useLanguage();
+  const { t, tStatus } = useLanguage();
   const [actionError, setActionError] = useState('');
   const [feeInputs, setFeeInputs] = useState<Record<string, string>>({});
   const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
@@ -123,13 +123,13 @@ function TransporterDashboard() {
 
   return (
     <AppScreen
-      headerTitle="Agri Connect"
+      headerTitle={t('appName')}
       rightAction={
         <View style={styles.headerIcons}>
-          <Pressable onPress={() => router.push('/notifications')} style={styles.iconBtn} accessibilityLabel="Notifications">
+          <Pressable onPress={() => router.push('/notifications')} style={styles.iconBtn} accessibilityLabel={t('notificationsTitle')}>
             <Ionicons name="notifications-outline" size={20} color={colors.text} />
           </Pressable>
-          <Pressable onPress={() => router.push('/profile')} style={styles.iconBtn} accessibilityLabel="Profile">
+          <Pressable onPress={() => router.push('/profile')} style={styles.iconBtn} accessibilityLabel={t('profile')}>
             <Ionicons name="person-outline" size={20} color={colors.text} />
           </Pressable>
         </View>
@@ -138,9 +138,9 @@ function TransporterDashboard() {
       <View style={styles.heroRow}>
         <View style={styles.heroText}>
           <AppText variant="caption" color={colors.muted}>{t('transporterDispatch')}</AppText>
-          <AppText variant="heading">Hello, {user?.fullName}</AppText>
+          <AppText variant="heading">{t('helloUser', { name: user?.fullName ?? '' })}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            {user?.vehicleType || 'Vehicle'} · {user?.region || 'Service area not set'}
+            {user?.vehicleType || t('roleTransporterTitle')}{user?.region ? ` · ${user.region}` : ''}
           </AppText>
         </View>
       </View>
@@ -149,11 +149,11 @@ function TransporterDashboard() {
       {user?.accountStatus !== 'verified' ? (
         <Notice
           tone="warning"
-          message="Your transporter profile is pending verification. Upload your license in Profile; claiming is restricted until verified."
+          message={t('pendingTransporterNotice')}
         />
       ) : null}
       {!user?.region && !user?.operatingAreas?.length ? (
-        <Notice message="Set your service region in Profile to see matching delivery requests." />
+        <Notice message={t('setServiceRegionNotice')} />
       ) : null}
 
       <View style={styles.kpiRow}>
@@ -162,14 +162,14 @@ function TransporterDashboard() {
           <AppText variant="heading" color={colors.primary}>{available.data?.items.length ?? 0}</AppText>
         </SurfaceCard>
         <SurfaceCard style={styles.kpiCard}>
-          <AppText variant="caption" color={colors.muted}>Active runs</AppText>
+          <AppText variant="caption" color={colors.muted}>{t('activeRuns')}</AppText>
           <AppText variant="heading" color={colors.info}>{activeMineCount}</AppText>
         </SurfaceCard>
       </View>
 
       <View style={styles.quickRow}>
         <PrimaryButton
-          label="Refresh deliveries"
+          label={t('refreshDeliveries')}
           icon="refresh-outline"
           variant="secondary"
           size="sm"
@@ -180,7 +180,7 @@ function TransporterDashboard() {
           }}
         />
         <PrimaryButton
-          label="Profile & areas"
+          label={t('profileAndAreas')}
           icon="shield-checkmark-outline"
           variant="outline"
           size="sm"
@@ -189,11 +189,11 @@ function TransporterDashboard() {
         />
       </View>
 
-      <PageTitle eyebrow="Dispatch" title={t('availableDeliveries')} />
+      <PageTitle eyebrow={t('transporterDispatch')} title={t('availableDeliveries')} />
       {available.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {available.error ? <Notice tone="error" message={available.error} /> : null}
       {!available.loading && !available.error && !available.data?.items.length ? (
-        <Notice message="No deliveries are available right now." />
+        <Notice message={t('noDeliveriesAvailable')} />
       ) : null}
       {available.data?.items.map(delivery => (
         <SurfaceCard key={delivery._id} style={styles.card}>
@@ -204,45 +204,45 @@ function TransporterDashboard() {
             <View style={styles.routeLine}>
               <Ionicons name="ellipse" size={10} color={colors.primary} />
               <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
-                Pickup: {delivery.pickupAddress}
+                {t('pickupLabel')}: {delivery.pickupAddress}
               </AppText>
             </View>
             <View style={styles.routeLine}>
               <Ionicons name="location" size={13} color={colors.accent} />
               <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
-                Dropoff: {delivery.dropoffAddress}
+                {t('dropoffLabel')}: {delivery.dropoffAddress}
               </AppText>
             </View>
           </View>
           <AppText variant="caption" color={colors.muted}>
-            Farmer: {delivery.farmer?.farmName || delivery.farmer?.fullName}
-            {(delivery.offeredFee ?? 0) > 0 ? ` · Offered fee: ${delivery.offeredFee?.toLocaleString()} ETB` : ''}
+            {t('farmerPrefix')}: {delivery.farmer?.farmName || delivery.farmer?.fullName}
+            {(delivery.offeredFee ?? 0) > 0 ? ` · ${t('deliveryFeeLabel')}: ${delivery.offeredFee?.toLocaleString()} ${t('etb')}` : ''}
           </AppText>
           <FormField
-            label="Quote delivery fee in ETB (optional)"
+            label={t('quoteDeliveryFee')}
             value={feeInputs[delivery._id] ?? (delivery.offeredFee ? String(delivery.offeredFee) : '')}
             onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
             keyboardType="numeric"
-            placeholder="e.g. 2500"
+            placeholder="2500"
             icon="cash-outline"
           />
           <View style={styles.cardActions}>
             <PrimaryButton
-              label="Maps"
+              label={t('mapsBtn')}
               icon="map-outline"
               variant="outline"
               size="sm"
               onPress={() => void openRoute(delivery)}
             />
             <PrimaryButton
-              label="Call farm"
+              label={t('callFarm')}
               icon="call-outline"
               variant="outline"
               size="sm"
               onPress={() => void callPhoneNumber(delivery.farmer?.phoneNumber, 'farmer')}
             />
             <PrimaryButton
-              label="Accept delivery"
+              label={t('acceptDelivery')}
               icon="checkmark-circle-outline"
               size="sm"
               style={styles.flexBtn}
@@ -257,11 +257,11 @@ function TransporterDashboard() {
         </SurfaceCard>
       ))}
 
-      <PageTitle eyebrow="My Jobs" title={t('assignedToMe')} />
+      <PageTitle eyebrow={t('activeRuns')} title={t('assignedToMe')} />
       {mine.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {mine.error ? <Notice tone="error" message={mine.error} /> : null}
       {!mine.loading && !mine.error && !mine.data?.items.length ? (
-        <Notice message="You have not claimed any deliveries yet." />
+        <Notice message={t('noAssignedDeliveries')} />
       ) : null}
       {mine.data?.items.map(delivery => (
         <SurfaceCard key={delivery._id} style={styles.card}>
@@ -271,7 +271,7 @@ function TransporterDashboard() {
             </AppText>
             <View style={styles.statusChip}>
               <AppText variant="micro" color={colors.primaryDark}>
-                {delivery.status.replaceAll('_', ' ').toUpperCase()}
+                {tStatus(delivery.status).toUpperCase()}
               </AppText>
             </View>
           </View>
@@ -291,22 +291,22 @@ function TransporterDashboard() {
           </View>
           {(delivery.offeredFee ?? delivery.order.deliveryFee ?? 0) > 0 ? (
             <AppText variant="label" color={colors.primaryDark}>
-              {t('deliveryFeeLabel')}: {(delivery.offeredFee ?? delivery.order.deliveryFee ?? 0).toLocaleString()} ETB
+              {t('deliveryFeeLabel')}: {(delivery.offeredFee ?? delivery.order.deliveryFee ?? 0).toLocaleString()} {t('etb')}
             </AppText>
           ) : null}
           {delivery.status === 'assigned' ? (
             <View style={styles.feeRow}>
               <View style={styles.flexBtn}>
                 <FormField
-                  label="Update delivery fee (ETB)"
+                  label={t('updateDeliveryFee')}
                   value={feeInputs[delivery._id] ?? (delivery.offeredFee ? String(delivery.offeredFee) : '')}
                   onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
                   keyboardType="numeric"
-                  placeholder="e.g. 2500"
+                  placeholder="2500"
                 />
               </View>
               <PrimaryButton
-                label="Save fee"
+                label={t('saveFee')}
                 variant="secondary"
                 size="sm"
                 onPress={() =>
@@ -320,40 +320,40 @@ function TransporterDashboard() {
           {delivery.status === 'in_transit' || delivery.status === 'picked_up' ? (
             <View style={styles.pinBox}>
               <FormField
-                label={delivery.requiresHandoverPin ? '4-digit buyer handover PIN (required)' : '4-digit buyer handover PIN (if provided)'}
+                label={delivery.requiresHandoverPin ? t('pinRequiredLabel') : t('pinOptionalLabel')}
                 value={pinInputs[delivery._id] ?? ''}
                 onChangeText={val => setPinInputs(prev => ({ ...prev, [delivery._id]: val }))}
                 keyboardType="number-pad"
                 maxLength={4}
-                placeholder="Ask buyer on drop-off"
+                placeholder={t('askBuyerPinPlaceholder')}
                 icon="key-outline"
               />
               <FormField
-                label="Delivery note (optional)"
+                label={t('deliveryNoteOptional')}
                 value={noteInputs[delivery._id] ?? ''}
                 onChangeText={val => setNoteInputs(prev => ({ ...prev, [delivery._id]: val }))}
-                placeholder="Received by storekeeper / gate info"
+                placeholder={t('handoverNoteLabel')}
               />
             </View>
           ) : null}
           {delivery.proofNote ? (
             <AppText variant="caption" color={colors.primaryDark}>
-              Handover note: {delivery.proofNote}
+              {t('handoverNoteLabel')}: {delivery.proofNote}
             </AppText>
           ) : null}
           {delivery.status === 'cancelled' ? (
-            <Notice tone="error" message="This delivery was cancelled by an administrator." />
+            <Notice tone="error" message={t('deliveryCancelledAdmin')} />
           ) : null}
           <View style={styles.cardActions}>
             <PrimaryButton
-              label="Maps"
+              label={t('mapsBtn')}
               icon="map-outline"
               variant="outline"
               size="sm"
               onPress={() => void openRoute(delivery)}
             />
             <PrimaryButton
-              label="Call farm"
+              label={t('callFarm')}
               icon="call-outline"
               variant="outline"
               size="sm"
@@ -361,7 +361,7 @@ function TransporterDashboard() {
             />
             {delivery.order.buyer?.phoneNumber ? (
               <PrimaryButton
-                label="Call buyer"
+                label={t('callBuyer')}
                 icon="call-outline"
                 variant="outline"
                 size="sm"
@@ -370,7 +370,7 @@ function TransporterDashboard() {
             ) : null}
             {delivery.status !== 'delivered' && delivery.status !== 'cancelled' ? (
               <PrimaryButton
-                label={delivery.status === 'assigned' ? 'Pick up & start transit' : 'Confirm delivery'}
+                label={delivery.status === 'assigned' ? t('pickupAndStartTransit') : t('confirmDeliveryBtn')}
                 icon="arrow-forward-circle-outline"
                 size="sm"
                 style={styles.flexBtn}

@@ -35,7 +35,7 @@ const productStatusPalette = {
 
 function FarmerDashboard() {
   const { user, signOut } = useSession();
-  const { t } = useLanguage();
+  const { t, tStatus, tCategory } = useLanguage();
   const [actionError, setActionError] = useState('');
   const products = useResource<{ items: ProductSummary[] }>('/products/mine');
   const orders = useResource<{ items: OrderSummary[] }>('/orders');
@@ -97,9 +97,9 @@ function FarmerDashboard() {
           <AppText variant="caption" color={colors.muted}>
             {t('farmerWorkspace')}
           </AppText>
-          <AppText variant="heading">Hello, {user?.fullName}</AppText>
+          <AppText variant="heading">{t('helloUser', { name: user?.fullName ?? '' })}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            {user?.farmName || 'Your farm marketplace'}{user?.region ? ` · ${user.region}` : ''}
+            {user?.farmName || t('farmerWorkspace')}{user?.region ? ` · ${user.region}` : ''}
           </AppText>
         </View>
         <View style={[styles.verifyPill, user?.accountStatus === 'verified' ? styles.verifiedPill : styles.pendingPill]}>
@@ -112,7 +112,7 @@ function FarmerDashboard() {
             variant="micro"
             color={user?.accountStatus === 'verified' ? colors.primaryDark : '#7D5100'}
           >
-            {user?.accountStatus === 'verified' ? 'VERIFIED' : 'PENDING'}
+            {tStatus(user?.accountStatus ?? 'pending').toUpperCase()}
           </AppText>
         </View>
       </View>
@@ -120,7 +120,7 @@ function FarmerDashboard() {
       {user?.accountStatus !== 'verified' ? (
         <Notice
           tone="warning"
-          message="Your profile is pending administrator verification. Product publishing is locked until verification is complete."
+          message={t('pendingFarmerNotice')}
         />
       ) : null}
       {actionError ? <Notice tone="error" message={actionError} /> : null}
@@ -132,7 +132,7 @@ function FarmerDashboard() {
           </View>
           <AppText variant="heading">{listed}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            Active listings
+            {t('activeListings')}
           </AppText>
         </SurfaceCard>
         <SurfaceCard style={styles.kpiCard}>
@@ -141,7 +141,7 @@ function FarmerDashboard() {
           </View>
           <AppText variant="heading">{pendingOrders}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            New orders
+            {t('newOrders')}
           </AppText>
         </SurfaceCard>
       </View>
@@ -150,10 +150,10 @@ function FarmerDashboard() {
         <View style={styles.earningsTop}>
           <View>
             <AppText variant="caption" color={colors.primaryDark}>
-              Completed sales · estimated farmer share
+              {t('completedSalesTitle')}
             </AppText>
             <AppText variant="display" color={colors.primaryDark}>
-              {farmerEarnings.toLocaleString()} ETB
+              {farmerEarnings.toLocaleString()} {t('etb')}
             </AppText>
           </View>
           <View style={styles.earningsBadge}>
@@ -161,7 +161,10 @@ function FarmerDashboard() {
           </View>
         </View>
         <AppText variant="caption" color={colors.textSecondary}>
-          {completedOrders.length} completed orders · {totalCommissionPaid.toLocaleString()} ETB platform commission deducted
+          {t('completedOrdersCommissionNote', {
+            count: completedOrders.length,
+            commission: totalCommissionPaid.toLocaleString()
+          })}
         </AppText>
       </SurfaceCard>
 
@@ -174,33 +177,33 @@ function FarmerDashboard() {
         <View style={styles.quickGrid}>
           <Pressable onPress={() => router.push('/orders')} style={styles.quickTile}>
             <Ionicons name="bag-handle-outline" size={20} color={colors.primary} />
-            <AppText variant="label" color={colors.text}>Orders</AppText>
+            <AppText variant="label" color={colors.text}>{t('orders')}</AppText>
           </Pressable>
           <Pressable onPress={() => router.push('/messages')} style={styles.quickTile}>
             <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.primary} />
-            <AppText variant="label" color={colors.text}>Messages</AppText>
+            <AppText variant="label" color={colors.text}>{t('messages')}</AppText>
           </Pressable>
           <Pressable onPress={() => router.push('/notifications')} style={styles.quickTile}>
             <Ionicons name="notifications-outline" size={20} color={colors.primary} />
-            <AppText variant="label" color={colors.text}>Alerts</AppText>
+            <AppText variant="label" color={colors.text}>{t('alerts')}</AppText>
           </Pressable>
           <Pressable onPress={() => router.push('/profile')} style={styles.quickTile}>
             <Ionicons name="shield-checkmark-outline" size={20} color={colors.primary} />
-            <AppText variant="label" color={colors.text}>Profile</AppText>
+            <AppText variant="label" color={colors.text}>{t('profile')}</AppText>
           </Pressable>
         </View>
       </View>
 
       <PageTitle
-        eyebrow="Inventory"
+        eyebrow={t('inventoryEyebrow')}
         title={t('myProducts')}
-        subtitle="Manage your produce pricing, stock, and listing photos."
+        subtitle={t('myProductsSub')}
       />
       {market.error ? <Notice message={market.error} /> : null}
       {products.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {products.error ? <Notice tone="error" message={products.error} /> : null}
       {!products.loading && !products.error && !products.data?.items.length ? (
-        <Notice message="You haven’t created a product listing yet. Tap Add new product to start selling." />
+        <Notice message={t('noProductsYet')} />
       ) : null}
 
       {products.data?.items.map(product => {
@@ -229,35 +232,43 @@ function FarmerDashboard() {
                   </AppText>
                   <View style={[styles.statusChip, { backgroundColor: statusInfo.bg }]}>
                     <AppText variant="micro" color={statusInfo.fg}>
-                      {statusInfo.label.toUpperCase()}
+                      {tStatus(product.status ?? 'pending').toUpperCase()}
                     </AppText>
                   </View>
                 </View>
                 <AppText variant="label" color={colors.primary}>
-                  {product.pricePerUnit.toLocaleString()} ETB / {product.unit}
+                  {product.pricePerUnit.toLocaleString()} {t('etb')} / {product.unit}
                 </AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  Stock: {product.quantityAvailable.toLocaleString()} {product.unit} · {product.category}
+                  {t('stockLabel', {
+                    qty: product.quantityAvailable.toLocaleString(),
+                    unit: product.unit,
+                    category: tCategory(product.category)
+                  })}
                 </AppText>
               </View>
             </View>
 
             {product.quantityAvailable === 0 ? (
-              <Notice tone="warning" message="Out of stock. Buyers won’t see this listing until you restock it." />
+              <Notice tone="warning" message={t('outOfStockNotice')} />
             ) : null}
 
             {benchmark ? (
               <View style={styles.benchmarkPill}>
                 <Ionicons name="analytics-outline" size={14} color={colors.info} />
                 <AppText variant="caption" color={colors.info}>
-                  Local average: {benchmark.averagePrice.toLocaleString()} ETB / {product.unit} ({benchmark.listingCount} listings)
+                  {t('localAverageNote', {
+                    avg: benchmark.averagePrice.toLocaleString(),
+                    unit: product.unit,
+                    count: benchmark.listingCount
+                  })}
                 </AppText>
               </View>
             ) : null}
 
             <View style={styles.productActions}>
               <PrimaryButton
-                label="Edit listing"
+                label={t('editListing')}
                 icon="create-outline"
                 variant="secondary"
                 size="sm"
@@ -266,15 +277,15 @@ function FarmerDashboard() {
               />
               {product.status !== 'draft' ? (
                 <PrimaryButton
-                  label="Archive"
+                  label={t('archive')}
                   icon="archive-outline"
                   variant="outline"
                   size="sm"
                   onPress={() =>
                     confirmAction(
-                      'Archive this listing?',
-                      'Buyers will no longer see it in the marketplace.',
-                      'Archive',
+                      t('archive'),
+                      product.name,
+                      t('archive'),
                       () => {
                         void authenticatedRequest(`/products/${product._id}`, { method: 'DELETE' })
                           .then(() => products.reload())
@@ -293,11 +304,11 @@ function FarmerDashboard() {
 
       <PageTitle
         title={t('recentOrders')}
-        subtitle="Latest buyer requests for your produce."
+        subtitle={t('recentOrdersSub')}
         right={
           <Pressable onPress={() => router.push('/orders')}>
             <AppText variant="caption" color={colors.primary}>
-              View all
+              {t('viewAll')}
             </AppText>
           </Pressable>
         }
@@ -305,7 +316,7 @@ function FarmerDashboard() {
       {orders.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {orders.error ? <Notice tone="error" message={orders.error} /> : null}
       {!orders.loading && !orders.error && !orders.data?.items.length ? (
-        <Notice message="No buyer orders yet. Once buyers request your produce, they will show up here." />
+        <Notice message={t('noFarmerOrdersYet')} />
       ) : null}
       {orders.data?.items.slice(0, 5).map(order => (
         <SurfaceCard key={order._id} style={styles.orderRowCard}>
@@ -316,22 +327,25 @@ function FarmerDashboard() {
             <StatusBadge status={order.status} />
           </Pressable>
           <AppText variant="caption" color={colors.muted}>
-            {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} ETB ·{' '}
-            {order.paymentMethod === 'manual_transfer' ? 'Bank transfer' : 'Cash on delivery'}
+            {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} {t('etb')} ·{' '}
+            {order.paymentMethod === 'manual_transfer' ? t('bankManualTransfer') : t('cashOnDelivery')}
           </AppText>
           {order.commissionAmount !== undefined && order.farmerEarnings !== undefined ? (
             <AppText variant="caption" color={colors.primaryDark}>
-              Your net: {order.farmerEarnings.toLocaleString()} ETB · Commission: {order.commissionAmount.toLocaleString()} ETB
+              {t('yourNetCommission', {
+                net: order.farmerEarnings.toLocaleString(),
+                fee: order.commissionAmount.toLocaleString()
+              })}
               {order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''}
             </AppText>
           ) : null}
           <AppText variant="caption" color={colors.textSecondary}>
-            Buyer: {order.buyer?.fullName || 'Buyer'} · {order.deliveryRegion}
+            {t('buyerPrefix')}: {order.buyer?.fullName || t('buyerPrefix')} · {order.deliveryRegion}
           </AppText>
           {order.status === 'requested' ? (
             <View style={styles.productActions}>
               <PrimaryButton
-                label="Accept"
+                label={t('accept')}
                 icon="checkmark-outline"
                 size="sm"
                 style={styles.flexBtn}
@@ -351,11 +365,11 @@ function FarmerDashboard() {
                 }}
               />
               <PrimaryButton
-                label="Reject"
+                label={t('reject')}
                 variant="danger"
                 size="sm"
                 onPress={() =>
-                  confirmAction('Reject this order?', 'The buyer will be notified.', 'Reject', () => {
+                  confirmAction(t('reject'), order.productName, t('reject'), () => {
                     setActionError('');
                     void authenticatedRequest(`/orders/${order._id}/decision`, {
                       method: 'PATCH',

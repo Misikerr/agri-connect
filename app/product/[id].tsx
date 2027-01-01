@@ -14,6 +14,7 @@ import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { callPhoneNumber } from '@/utils/phone';
 import { useCart } from '@/state/CartContext';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import type { ProductSummary } from '@/types/marketplace';
 import { colors, radius, spacing } from '@/theme/tokens';
@@ -29,6 +30,7 @@ export default function ProductDetailPage() {
 function ProductDetail() {
   const cart = useCart();
   const { user } = useSession();
+  const { t, tCategory } = useLanguage();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data, loading, error } = useResource<{ item: ProductSummary }>(`/products/${id}`, Boolean(id));
   const reviews = useResource<{
@@ -45,6 +47,7 @@ function ProductDetail() {
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('cash_on_delivery');
   const [paymentReference, setPaymentReference] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('error');
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -66,14 +69,17 @@ function ProductDetail() {
     setFeedback('');
     setOrderPlaced(false);
     if (!validQuantity) {
+      setFeedbackTone('error');
       setFeedback(`Enter a quantity between ${product.minimumOrder} and ${product.quantityAvailable} ${product.unit}.`);
       return;
     }
     if (!region.trim()) {
+      setFeedbackTone('error');
       setFeedback('Enter your delivery region.');
       return;
     }
     if (address.trim().length < 3) {
+      setFeedbackTone('error');
       setFeedback('Enter your delivery address (at least 3 characters).');
       return;
     }
@@ -93,11 +99,13 @@ function ProductDetail() {
             : {})
         })
       });
+      setFeedbackTone('success');
       setFeedback('Order request sent to the farmer.');
       setOrderPlaced(true);
       setQuantity('');
       setPaymentReference('');
     } catch (reason) {
+      setFeedbackTone('error');
       setFeedback(reason instanceof Error ? reason.message : 'Order could not be placed');
     } finally {
       setBusy(false);
@@ -114,7 +122,7 @@ function ProductDetail() {
 
   return (
     <AppScreen
-      headerTitle={product?.name ?? 'Product details'}
+      headerTitle={product?.name ?? t('productDetails')}
       showBack
       rightAction={
         <Pressable onPress={() => router.push('/cart')} style={styles.cartChip} accessibilityLabel="View cart">
@@ -140,7 +148,7 @@ function ProductDetail() {
               <View style={styles.heroPlaceholder}>
                 <Ionicons name="leaf-outline" size={48} color={colors.primary} />
                 <AppText variant="label" color={colors.primaryDark}>
-                  No photo provided
+                  {t('noPhotoProvided')}
                 </AppText>
               </View>
             )}
@@ -161,7 +169,7 @@ function ProductDetail() {
 
           <SurfaceCard>
             <PageTitle
-              eyebrow={product.category}
+              eyebrow={tCategory(product.category)}
               title={product.name}
               subtitle={`${product.region}`}
               right={
@@ -176,18 +184,18 @@ function ProductDetail() {
             />
             <View style={styles.priceRow}>
               <AppText variant="display" color={colors.primary}>
-                {product.pricePerUnit.toLocaleString()} ETB
+                {product.pricePerUnit.toLocaleString()} {t('etb')}
               </AppText>
               <AppText color={colors.muted}>/ {product.unit}</AppText>
             </View>
             <AppText color={colors.textSecondary}>{product.description}</AppText>
             <View style={styles.specsRow}>
               <View style={styles.specBox}>
-                <AppText variant="caption" color={colors.muted}>Available</AppText>
+                <AppText variant="caption" color={colors.muted}>{t('availableLabel')}</AppText>
                 <AppText variant="label">{product.quantityAvailable.toLocaleString()} {product.unit}</AppText>
               </View>
               <View style={styles.specBox}>
-                <AppText variant="caption" color={colors.muted}>Minimum order</AppText>
+                <AppText variant="caption" color={colors.muted}>{t('minOrderLabel')}</AppText>
                 <AppText variant="label">{product.minimumOrder} {product.unit}</AppText>
               </View>
             </View>
@@ -201,19 +209,19 @@ function ProductDetail() {
               <View style={styles.farmerMeta}>
                 <AppText variant="title">{product.farmer?.farmName || product.farmer?.fullName}</AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  {product.farmer?.accountStatus === 'verified' ? 'Verified producer' : 'Producer'} · {product.region}
+                  {product.farmer?.accountStatus === 'verified' ? t('verifiedProducer') : t('producer')} · {product.region}
                 </AppText>
               </View>
               <View style={styles.ratingBadge}>
                 <Ionicons name="star" size={14} color={colors.accent} />
                 <AppText variant="label">
-                  {reviews.data?.averageRating ? `${reviews.data.averageRating} (${reviews.data.count})` : 'New'}
+                  {reviews.data?.averageRating ? `${reviews.data.averageRating} (${reviews.data.count})` : '—'}
                 </AppText>
               </View>
             </View>
             {product.farmer?.phoneNumber ? (
               <PrimaryButton
-                label={`Call ${product.farmer.farmName || product.farmer.fullName}`}
+                label={t('callTarget', { name: product.farmer.farmName || product.farmer.fullName })}
                 icon="call-outline"
                 variant="outline"
                 size="sm"
@@ -234,7 +242,7 @@ function ProductDetail() {
           </SurfaceCard>
 
           <SurfaceCard>
-            <AppText variant="title">Order quantity</AppText>
+            <AppText variant="title">{t('orderQuantity')}</AppText>
             <View style={styles.stepperRow}>
               <Pressable
                 onPress={() => adjustQty(-1)}
@@ -246,11 +254,11 @@ function ProductDetail() {
               </Pressable>
               <View style={styles.qtyFieldWrap}>
                 <FormField
-                  label={`Quantity (${product.unit})`}
+                  label={t('quantityUnit', { unit: product.unit })}
                   value={quantity}
                   onChangeText={setQuantity}
                   keyboardType="numeric"
-                  placeholder={`Min ${product.minimumOrder}`}
+                  placeholder={`${product.minimumOrder}`}
                 />
               </View>
               <Pressable
@@ -265,26 +273,27 @@ function ProductDetail() {
 
             {validQuantity ? (
               <View style={styles.totalRow}>
-                <AppText variant="label" color={colors.primaryDark}>Estimated subtotal</AppText>
+                <AppText variant="label" color={colors.primaryDark}>{t('estimatedSubtotal')}</AppText>
                 <AppText variant="title" color={colors.primaryDark}>
-                  {(numericQty * product.pricePerUnit).toLocaleString()} ETB
+                  {(numericQty * product.pricePerUnit).toLocaleString()} {t('etb')}
                 </AppText>
               </View>
             ) : null}
 
             <View style={styles.cartButtons}>
               <PrimaryButton
-                label="Add to cart"
+                label={t('addToCart')}
                 icon="cart-outline"
                 disabled={!validQuantity}
                 style={styles.flexBtn}
                 onPress={() => {
                   cart.addItem(product, Number(quantity));
-                  setFeedback(`${quantity} ${product.unit} of ${product.name} added to your cart.`);
+                  setFeedbackTone('success');
+                  setFeedback(t('addedToCartMsg', { qty: quantity, unit: product.unit, name: product.name }));
                 }}
               />
               <PrimaryButton
-                label={`Cart (${cart.count})`}
+                label={`${t('cart')} (${cart.count})`}
                 variant="secondary"
                 onPress={() => router.push('/cart')}
               />
@@ -293,30 +302,26 @@ function ProductDetail() {
             {feedback ? (
               <Notice
                 message={feedback}
-                tone={
-                  feedback.startsWith('Order request') || feedback.endsWith('added to your cart.')
-                    ? 'success'
-                    : 'error'
-                }
+                tone={feedbackTone}
               />
             ) : null}
           </SurfaceCard>
 
           <SurfaceCard>
-            <AppText variant="title">Direct order request</AppText>
+            <AppText variant="title">{t('directOrderRequest')}</AppText>
             <AppText variant="caption" color={colors.muted}>
-              Send an immediate order request straight to this farmer with your delivery address and payment preference.
+              {t('directOrderSub')}
             </AppText>
-            <FormField label="Delivery region" value={region} onChangeText={setRegion} placeholder="e.g. Addis Ababa, Oromia" />
-            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} placeholder="e.g. Bole" />
-            <FormField label="Delivery address" value={address} onChangeText={setAddress} placeholder="Street, landmark, or loading bay" multiline />
+            <FormField label={t('deliveryRegion')} value={region} onChangeText={setRegion} placeholder={t('anyRegion')} />
+            <FormField label={t('deliveryZoneOptional')} value={zone} onChangeText={setZone} placeholder={t('anyZone')} />
+            <FormField label={t('deliveryAddress')} value={address} onChangeText={setAddress} placeholder={t('addressPlaceholder')} multiline />
             <View style={styles.payMethods}>
               <Pressable
                 onPress={() => setPaymentMethod('cash_on_delivery')}
                 style={[styles.payOption, paymentMethod === 'cash_on_delivery' && styles.payOptionActive]}
               >
                 <AppText variant="caption" color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}>
-                  Cash on delivery
+                  {t('cashOnDelivery')}
                 </AppText>
               </Pressable>
               <Pressable
@@ -324,28 +329,28 @@ function ProductDetail() {
                 style={[styles.payOption, paymentMethod === 'manual_transfer' && styles.payOptionActive]}
               >
                 <AppText variant="caption" color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}>
-                  Bank / Manual transfer
+                  {t('bankManualTransfer')}
                 </AppText>
               </Pressable>
             </View>
             {paymentMethod === 'manual_transfer' ? (
               <FormField
-                label="Transfer reference or receipt URL (optional)"
+                label={t('transferRefOptional')}
                 value={paymentReference}
                 onChangeText={setPaymentReference}
                 autoCapitalize="none"
-                placeholder="You can also submit this later in My orders"
+                placeholder={t('transferRefHint')}
               />
             ) : null}
             <PrimaryButton
-              label={busy ? 'Sending request…' : 'Proceed to checkout'}
+              label={busy ? t('sendingRequest') : t('proceedToCheckout')}
               icon="paper-plane-outline"
               loading={busy}
               disabled={busy}
               onPress={() => void placeOrder()}
             />
             {orderPlaced ? (
-              <PrimaryButton label="View my orders" variant="secondary" icon="receipt-outline" onPress={() => router.push('/orders')} />
+              <PrimaryButton label={t('viewMyOrders')} variant="secondary" icon="receipt-outline" onPress={() => router.push('/orders')} />
             ) : null}
           </SurfaceCard>
         </>

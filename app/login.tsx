@@ -81,7 +81,7 @@ export default function LoginScreen() {
           autoComplete="username"
           returnKeyType="next"
           icon="person-outline"
-          placeholder="09…, +251…, or you@example.com"
+          placeholder={t('phonePlaceholder')}
         />
         <FormField
           label={t('password')}
@@ -93,7 +93,7 @@ export default function LoginScreen() {
           onSubmitEditing={() => void submit()}
         />
         <PrimaryButton
-          label={busy ? 'Signing in…' : t('signIn')}
+          label={busy ? t('signingIn') : t('signIn')}
           icon="log-in-outline"
           loading={busy}
           disabled={busy || !login.trim() || !password}
@@ -114,14 +114,14 @@ export default function LoginScreen() {
 
       <Pressable onPress={() => setShowServerConfig(v => !v)} style={styles.serverToggle}>
         <AppText variant="caption" color={colors.muted}>
-          {showServerConfig ? 'Hide server settings' : `Server: ${serverUrl}`}
+          {showServerConfig ? t('serverSettingsHide') : t('serverLabel', { url: serverUrl })}
         </AppText>
       </Pressable>
 
       {showServerConfig ? (
         <SurfaceCard>
           <FormField
-            label="API server URL"
+            label={t('apiServerUrl')}
             value={serverUrl}
             onChangeText={setServerUrl}
             autoCapitalize="none"
@@ -132,7 +132,7 @@ export default function LoginScreen() {
           {serverStatus ? <Notice tone={serverStatus.tone} message={serverStatus.message} /> : null}
           <View style={styles.serverActions}>
             <PrimaryButton
-              label={savingServer ? 'Testing…' : 'Save & test'}
+              label={savingServer ? t('testing') : t('saveAndTest')}
               size="sm"
               loading={savingServer}
               disabled={savingServer || !serverUrl.trim()}
@@ -140,7 +140,7 @@ export default function LoginScreen() {
               onPress={() => void saveServerUrl(serverUrl)}
             />
             <PrimaryButton
-              label="Reset"
+              label={t('reset')}
               variant="outline"
               size="sm"
               disabled={savingServer}

@@ -1,5 +1,6 @@
 import { View, StyleSheet } from 'react-native';
 import { AppText } from '@/components/AppText';
+import { useLanguage } from '@/state/LanguageContext';
 import type { OrderStatus } from '@/types/order';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -17,12 +18,13 @@ const statusColors: Record<OrderStatus, { background: string; foreground: string
 };
 
 export function StatusBadge({ status }: { status: OrderStatus }) {
+  const { tStatus } = useLanguage();
   const palette = statusColors[status];
   return (
     <View style={[styles.badge, { backgroundColor: palette.background }]}>
       <View style={[styles.dot, { backgroundColor: palette.dot }]} />
       <AppText variant="caption" color={palette.foreground} style={styles.text}>
-        {status.replaceAll('_', ' ')}
+        {tStatus(status)}
       </AppText>
     </View>
   );

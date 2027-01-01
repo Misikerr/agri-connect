@@ -12,6 +12,7 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { useCart } from '@/state/CartContext';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -26,6 +27,7 @@ export default function CartScreen() {
 function CartContents() {
   const cart = useCart();
   const { user } = useSession();
+  const { t } = useLanguage();
   const [region, setRegion] = useState(user?.region ?? '');
   const [zone, setZone] = useState(user?.zone ?? '');
   const [address, setAddress] = useState(user?.address ?? '');
@@ -72,21 +74,21 @@ function CartContents() {
   }
 
   return (
-    <AppScreen headerTitle="Cart" showBack onBack={() => router.replace('/buyer')}>
+    <AppScreen headerTitle={t('cart')} showBack onBack={() => router.replace('/buyer')}>
       <PageTitle
-        eyebrow="Checkout"
-        title="Your cart"
-        subtitle="Review quantities and delivery details before sending order requests."
+        eyebrow={t('checkoutEyebrow')}
+        title={t('yourCart')}
+        subtitle={t('cartSubtitle')}
       />
       {error ? <Notice tone="error" message={error} /> : null}
       {success ? (
         <View style={styles.successBox}>
           <Notice tone="success" message={success} />
-          <PrimaryButton label="View my orders" icon="receipt-outline" onPress={() => router.replace('/orders')} />
+          <PrimaryButton label={t('viewMyOrders')} icon="receipt-outline" onPress={() => router.replace('/orders')} />
         </View>
       ) : null}
       {!cart.items.length && !success ? (
-        <Notice message="Your cart is empty. Add produce from the marketplace to start an order." />
+        <Notice message={t('cartEmpty')} />
       ) : null}
 
       {cart.items.map(({ product, quantity }) => {
@@ -104,10 +106,10 @@ function CartContents() {
               <View style={styles.itemInfo}>
                 <AppText variant="title">{product.name}</AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  {product.pricePerUnit.toLocaleString()} ETB / {product.unit} · {product.farmer?.farmName || product.farmer?.fullName}
+                  {product.pricePerUnit.toLocaleString()} {t('etb')} / {product.unit} · {product.farmer?.farmName || product.farmer?.fullName}
                 </AppText>
                 <AppText variant="label" color={colors.primaryDark}>
-                  {(quantity * product.pricePerUnit).toLocaleString()} ETB
+                  {(quantity * product.pricePerUnit).toLocaleString()} {t('etb')}
                 </AppText>
               </View>
               <Pressable
@@ -156,25 +158,25 @@ function CartContents() {
         <>
           <SurfaceCard variant="tinted">
             <View style={styles.summaryRow}>
-              <AppText variant="label" color={colors.primaryDark}>Order subtotal</AppText>
+              <AppText variant="label" color={colors.primaryDark}>{t('orderSubtotal')}</AppText>
               <AppText variant="heading" color={colors.primaryDark}>
-                {cart.subtotal.toLocaleString()} ETB
+                {cart.subtotal.toLocaleString()} {t('etb')}
               </AppText>
             </View>
             <AppText variant="caption" color={colors.textSecondary}>
-              Delivery charges are agreed separately with the farmer or transporter. Stock is confirmed upon acceptance.
+              {t('subtotalNote')}
             </AppText>
           </SurfaceCard>
 
           <SurfaceCard>
-            <AppText variant="title">Delivery destination</AppText>
-            <FormField label="Delivery region" value={region} onChangeText={setRegion} placeholder="e.g. Addis Ababa, Oromia" icon="location-outline" />
-            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} placeholder="e.g. Bole, East Shewa" />
-            <FormField label="Delivery address" value={address} onChangeText={setAddress} placeholder="Street, landmark, or loading bay" multiline />
+            <AppText variant="title">{t('deliveryDestination')}</AppText>
+            <FormField label={t('deliveryRegion')} value={region} onChangeText={setRegion} placeholder={t('anyRegion')} icon="location-outline" />
+            <FormField label={t('deliveryZoneOptional')} value={zone} onChangeText={setZone} placeholder={t('anyZone')} />
+            <FormField label={t('deliveryAddress')} value={address} onChangeText={setAddress} placeholder={t('addressPlaceholder')} multiline />
           </SurfaceCard>
 
           <SurfaceCard>
-            <AppText variant="title">Payment method</AppText>
+            <AppText variant="title">{t('paymentMethod')}</AppText>
             <View style={styles.payMethods}>
               <Pressable
                 onPress={() => setPaymentMethod('cash_on_delivery')}
@@ -186,7 +188,7 @@ function CartContents() {
                   color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}
                 />
                 <AppText variant="label" color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}>
-                  Cash on delivery
+                  {t('cashOnDelivery')}
                 </AppText>
               </Pressable>
               <Pressable
@@ -199,25 +201,25 @@ function CartContents() {
                   color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}
                 />
                 <AppText variant="label" color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}>
-                  Bank / Manual transfer
+                  {t('bankManualTransfer')}
                 </AppText>
               </Pressable>
             </View>
             {paymentMethod === 'manual_transfer' ? (
               <FormField
-                label="Transfer reference or receipt URL (optional)"
+                label={t('transferRefOptional')}
                 value={paymentReference}
                 onChangeText={setPaymentReference}
                 autoCapitalize="none"
-                placeholder="You can also submit this later in My orders"
+                placeholder={t('transferRefHint')}
               />
             ) : (
               <AppText variant="caption" color={colors.muted}>
-                Pay upon delivery. Once the farmer accepts, you can track and confirm your order in My orders.
+                {t('codHint')}
               </AppText>
             )}
             <PrimaryButton
-              label={busy ? 'Sending order requests…' : 'Proceed to checkout'}
+              label={busy ? t('sendingOrderRequests') : t('proceedToCheckout')}
               icon="checkmark-circle-outline"
               loading={busy}
               disabled={busy}
@@ -227,7 +229,7 @@ function CartContents() {
         </>
       ) : null}
 
-      <PrimaryButton label="Back to marketplace" variant="outline" onPress={() => router.replace('/buyer')} />
+      <PrimaryButton label={t('backToMarketplace')} variant="outline" onPress={() => router.replace('/buyer')} />
     </AppScreen>
   );
 }

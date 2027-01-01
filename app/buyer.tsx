@@ -30,7 +30,7 @@ export default function BuyerHome() {
 
 function BuyerDashboard() {
   const { user, signOut } = useSession();
-  const { t } = useLanguage();
+  const { t, tCategory } = useLanguage();
   const cart = useCart();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -103,7 +103,7 @@ function BuyerDashboard() {
     >
       <View style={styles.top}>
         <AppText variant="caption" color={colors.muted}>
-          Welcome back, {user?.fullName}
+          {t('welcomeUser', { name: user?.fullName ?? '' })}
         </AppText>
         <PageTitle
           eyebrow={t('marketplaceEyebrow')}
@@ -115,7 +115,7 @@ function BuyerDashboard() {
       {user?.accountStatus !== 'verified' ? (
         <Notice
           tone="warning"
-          message="Your account is awaiting verification. You can browse now; checkout access may be limited."
+          message={t('pendingBuyerNotice')}
         />
       ) : null}
 
@@ -144,10 +144,10 @@ function BuyerDashboard() {
           <TextInput
             value={text}
             onChangeText={setText}
-            placeholder="Search tomatoes, teff, coffee…"
+            placeholder={t('searchProductsPlaceholder')}
             placeholderTextColor={colors.muted}
             style={styles.searchInput}
-            accessibilityLabel="Search products"
+            accessibilityLabel={t('searchProductsPlaceholder')}
             returnKeyType="search"
           />
           {text ? (
@@ -178,7 +178,7 @@ function BuyerDashboard() {
       {showFilters ? (
         <SurfaceCard style={styles.filterCard}>
           <View style={styles.filterHeader}>
-            <AppText variant="label">Filter by location</AppText>
+            <AppText variant="label">{t('filterByLocation')}</AppText>
             {activeFilterCount > 0 ? (
               <Pressable
                 onPress={() => {
@@ -187,7 +187,7 @@ function BuyerDashboard() {
                 }}
               >
                 <AppText variant="caption" color={colors.primary}>
-                  Clear filters
+                  {t('clearFilters')}
                 </AppText>
               </Pressable>
             ) : user?.region ? (
@@ -198,17 +198,17 @@ function BuyerDashboard() {
                 }}
               >
                 <AppText variant="caption" color={colors.primary}>
-                  Use my area ({user.region})
+                  {t('useMyArea', { region: user.region })}
                 </AppText>
               </Pressable>
             ) : null}
           </View>
           <View style={styles.filterFields}>
             <View style={styles.filterHalf}>
-              <FormField label="Region" value={region} onChangeText={setRegion} placeholder="Any region" />
+              <FormField label={t('region')} value={region} onChangeText={setRegion} placeholder={t('anyRegion')} />
             </View>
             <View style={styles.filterHalf}>
-              <FormField label="Zone" value={zone} onChangeText={setZone} placeholder="Any zone" />
+              <FormField label={t('zone')} value={zone} onChangeText={setZone} placeholder={t('anyZone')} />
             </View>
           </View>
         </SurfaceCard>
@@ -225,7 +225,7 @@ function BuyerDashboard() {
               accessibilityRole="button"
             >
               <AppText variant="label" color={selected ? colors.white : colors.primaryDark}>
-                {item}
+                {tCategory(item)}
               </AppText>
             </Pressable>
           );
@@ -234,20 +234,22 @@ function BuyerDashboard() {
 
       <PageTitle
         title={t('marketSnapshot')}
-        subtitle="Price ranges across active listings and fulfilled orders."
+        subtitle={t('marketSnapshotSub')}
       />
       {market.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {market.error ? <Notice message={market.error} /> : null}
       {market.data?.summary ? (
         <View style={styles.analyticsRow}>
           <SurfaceCard style={styles.analyticsKpi}>
-            <AppText variant="micro" color={colors.muted}>ACTIVE SUPPLY</AppText>
-            <AppText variant="title" color={colors.primaryDark}>{market.data.summary.activeListings} listings</AppText>
+            <AppText variant="micro" color={colors.muted}>{t('activeSupply')}</AppText>
+            <AppText variant="title" color={colors.primaryDark}>
+              {t('listingsCount', { count: market.data.summary.activeListings })}
+            </AppText>
           </SurfaceCard>
           <SurfaceCard style={styles.analyticsKpi}>
-            <AppText variant="micro" color={colors.muted}>90D TRADE VOLUME</AppText>
+            <AppText variant="micro" color={colors.muted}>{t('tradeVolume90d')}</AppText>
             <AppText variant="title" color={colors.primaryDark}>
-              {market.data.summary.totalVolumeEtb90d.toLocaleString()} ETB
+              {market.data.summary.totalVolumeEtb90d.toLocaleString()} {t('etb')}
             </AppText>
           </SurfaceCard>
         </View>
@@ -257,13 +259,13 @@ function BuyerDashboard() {
           {market.data.prices.map(row => (
             <SurfaceCard key={`${row.category}-${row.unit}`} style={styles.marketCard}>
               <AppText variant="label" color={colors.primaryDark}>
-                {row.category} · {row.unit}
+                {tCategory(row.category)} · {row.unit}
               </AppText>
               <AppText variant="title" color={colors.text}>
-                {row.averagePrice.toLocaleString()} ETB avg
+                {row.averagePrice.toLocaleString()} {t('etb')}
               </AppText>
               <AppText variant="caption" color={colors.muted}>
-                Range {row.lowestPrice.toLocaleString()}–{row.highestPrice.toLocaleString()} · {row.listingCount} listings
+                {row.lowestPrice.toLocaleString()}–{row.highestPrice.toLocaleString()} · {t('listingsCount', { count: row.listingCount })}
               </AppText>
             </SurfaceCard>
           ))}
@@ -279,10 +281,10 @@ function BuyerDashboard() {
               <View key={row.region} style={styles.regionBarRow}>
                 <View style={styles.regionBarHead}>
                   <AppText variant="caption" color={colors.textSecondary}>
-                    {row.region} ({row.listingCount} listings · {row.totalStock.toLocaleString()} units)
+                    {row.region} ({t('listingsCount', { count: row.listingCount })} · {row.totalStock.toLocaleString()})
                   </AppText>
                   <AppText variant="caption" color={colors.primary}>
-                    {row.averagePrice.toLocaleString()} ETB avg
+                    {row.averagePrice.toLocaleString()} {t('etb')}
                   </AppText>
                 </View>
                 <View style={styles.barTrack}>
@@ -295,26 +297,32 @@ function BuyerDashboard() {
       ) : null}
       {market.data?.demand.length ? (
         <AppText variant="caption" color={colors.muted}>
-          30-day platform demand estimate:{' '}
+          {t('demand30d')}{' '}
           {market.data.demand
             .slice(0, 3)
-            .map(row => `${row.category} ≈${row.estimatedNext30Days} ${row.unit || 'units'} (${row.orderCount} orders)`)
+            .map(row => `${tCategory(row.category)} ≈${row.estimatedNext30Days} ${row.unit || ''} (${row.orderCount})`)
             .join(' · ')}
         </AppText>
       ) : null}
       {market.data?.note ? <Notice message={market.data.note} /> : null}
       {!market.loading && !market.error && market.data && !market.data.prices.length ? (
-        <Notice message="There are not enough active listings in this area to compare prices yet." />
+        <Notice message={t('notEnoughMarket')} />
       ) : null}
 
       <PageTitle
         title={t('availableProduce')}
-        subtitle={data?.items.length ? `${data.items.length} listing${data.items.length === 1 ? '' : 's'} found` : undefined}
+        subtitle={
+          data?.items.length
+            ? data.items.length === 1
+              ? t('listingsFoundOne')
+              : t('listingsFoundMany', { count: data.items.length })
+            : undefined
+        }
         right={
           <Pressable onPress={reload} style={styles.refreshBtn}>
             <Ionicons name="refresh-outline" size={16} color={colors.primary} />
             <AppText variant="caption" color={colors.primary}>
-              Refresh
+              {t('refresh')}
             </AppText>
           </Pressable>
         }
@@ -322,7 +330,7 @@ function BuyerDashboard() {
       {loading ? <ActivityIndicator color={colors.primary} /> : null}
       {error ? <Notice tone="error" message={error} /> : null}
       {!loading && !error && !data?.items.length ? (
-        <Notice message="No listings match this search yet. Try another category or clear your region filter." />
+        <Notice message={t('noListingsMatch')} />
       ) : null}
       <View style={styles.productList}>
         {data?.items.map(product => (

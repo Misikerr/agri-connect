@@ -8,25 +8,27 @@ import { PageTitle } from '@/components/PageTitle';
 import { StatusBadge } from '@/components/StatusBadge';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import type { OrderSummary } from '@/types/marketplace';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 export default function MessageThreadsPage() {
   const { user } = useSession();
+  const { t } = useLanguage();
   const { data, loading, error } = useResource<{ items: OrderSummary[] }>('/orders');
 
   return (
-    <AppScreen headerTitle="Messages" showBack>
+    <AppScreen headerTitle={t('messages')} showBack>
       <PageTitle
-        eyebrow="Communication"
-        title="Order conversations"
-        subtitle="Messages stay attached to an order for clear trading history."
+        eyebrow={t('communicationEyebrow')}
+        title={t('orderConversations')}
+        subtitle={t('conversationsSub')}
       />
       {error ? <Notice tone="error" message={error} /> : null}
       {loading ? <ActivityIndicator color={colors.primary} /> : null}
       {!loading && !error && !data?.items.length ? (
-        <Notice message="No order conversations yet. Once an order is placed, you can message here." />
+        <Notice message={t('noConversationsYet')} />
       ) : null}
       {data?.items.map(order => (
         <Pressable key={order._id} onPress={() => router.push(`/messages/${order._id}`)}>
@@ -44,8 +46,8 @@ export default function MessageThreadsPage() {
                 </View>
                 <AppText variant="caption" color={colors.muted}>
                   {user?.role === 'buyer'
-                    ? `Farmer: ${order.farmer?.farmName || order.farmer?.fullName}`
-                    : `Buyer: ${order.buyer?.fullName}`}
+                    ? `${t('farmerPrefix')}: ${order.farmer?.farmName || order.farmer?.fullName}`
+                    : `${t('buyerPrefix')}: ${order.buyer?.fullName}`}
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />

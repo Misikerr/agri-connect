@@ -11,22 +11,24 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { ApiError } from '@/services/api';
 import { colors, radius, spacing } from '@/theme/tokens';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession, type RegistrationData } from '@/state/SessionContext';
 import type { UserRole } from '@/types/account';
 
 const roles: Array<{
   value: Exclude<UserRole, 'admin'>;
-  title: string;
-  description: string;
+  titleKey: 'roleFarmerTitle' | 'roleBuyerTitle' | 'roleTransporterTitle';
+  descKey: 'roleFarmerDesc' | 'roleBuyerDesc' | 'roleTransporterDesc';
   icon: 'leaf-outline' | 'cart-outline' | 'car-outline';
 }> = [
-  { value: 'farmer', title: 'Cooperative / Farm', description: 'List bulk produce from your cooperative or commercial farm', icon: 'leaf-outline' },
-  { value: 'buyer', title: 'B2B Buyer', description: 'Hotels, wholesalers, and retailers sourcing regional produce', icon: 'cart-outline' },
-  { value: 'transporter', title: 'Transporter', description: 'Claim regional pickups and deliver farm cargo', icon: 'car-outline' }
+  { value: 'farmer', titleKey: 'roleFarmerTitle', descKey: 'roleFarmerDesc', icon: 'leaf-outline' },
+  { value: 'buyer', titleKey: 'roleBuyerTitle', descKey: 'roleBuyerDesc', icon: 'cart-outline' },
+  { value: 'transporter', titleKey: 'roleTransporterTitle', descKey: 'roleTransporterDesc', icon: 'car-outline' }
 ];
 
 export default function RegisterScreen() {
   const { signUp } = useSession();
+  const { t } = useLanguage();
   const [role, setRole] = useState<RegistrationData['role']>('buyer');
   const [values, setValues] = useState({
     fullName: '',
@@ -103,11 +105,11 @@ export default function RegisterScreen() {
   }
 
   return (
-    <AppScreen headerTitle="Create account" showBack onBack={() => router.replace('/')}>
+    <AppScreen headerTitle={t('createAccount')} showBack onBack={() => router.replace('/')}>
       <PageTitle
-        eyebrow="Get started"
-        title="Join Agri Connect"
-        subtitle="Select your role below. You can complete extra profile details anytime."
+        eyebrow={t('getStarted')}
+        title={t('joinAgriConnect')}
+        subtitle={t('registerSubtitle')}
       />
 
       <View style={styles.roles}>
@@ -126,10 +128,10 @@ export default function RegisterScreen() {
               </View>
               <View style={styles.roleText}>
                 <AppText variant="label" color={selected ? colors.primaryDark : colors.text}>
-                  {item.title}
+                  {t(item.titleKey)}
                 </AppText>
                 <AppText variant="caption" color={colors.muted}>
-                  {item.description}
+                  {t(item.descKey)}
                 </AppText>
               </View>
               <Ionicons
@@ -143,22 +145,22 @@ export default function RegisterScreen() {
       </View>
 
       <SurfaceCard>
-        <FormField label="Full name" value={values.fullName} onChangeText={field('fullName')} autoComplete="name" icon="person-outline" />
-        <FormField label="Phone number" value={values.phoneNumber} onChangeText={field('phoneNumber')} keyboardType="phone-pad" autoComplete="tel" icon="call-outline" placeholder="09… or +251…" />
-        <FormField label="Email (optional)" value={values.email} onChangeText={field('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" icon="mail-outline" />
-        <FormField label="Region" value={values.region} onChangeText={field('region')} autoCapitalize="words" icon="location-outline" />
-        {role === 'farmer' ? <FormField label="Cooperative or farm name (optional)" value={values.farmName} onChangeText={field('farmName')} icon="leaf-outline" /> : null}
-        {role === 'buyer' ? <FormField label="Business / hotel / store name (optional)" value={values.businessName} onChangeText={field('businessName')} icon="storefront-outline" /> : null}
+        <FormField label={t('fullName')} value={values.fullName} onChangeText={field('fullName')} autoComplete="name" icon="person-outline" />
+        <FormField label={t('phoneNumber')} value={values.phoneNumber} onChangeText={field('phoneNumber')} keyboardType="phone-pad" autoComplete="tel" icon="call-outline" placeholder="09… or +251…" />
+        <FormField label={t('emailOptional')} value={values.email} onChangeText={field('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" icon="mail-outline" />
+        <FormField label={t('region')} value={values.region} onChangeText={field('region')} autoCapitalize="words" icon="location-outline" />
+        {role === 'farmer' ? <FormField label={t('farmNameOptional')} value={values.farmName} onChangeText={field('farmName')} icon="leaf-outline" /> : null}
+        {role === 'buyer' ? <FormField label={t('businessNameOptional')} value={values.businessName} onChangeText={field('businessName')} icon="storefront-outline" /> : null}
         {role === 'transporter' ? (
           <>
-            <FormField label="Vehicle type (optional)" value={values.vehicleType} onChangeText={field('vehicleType')} icon="car-outline" />
-            <FormField label="Capacity in kg (optional)" value={values.vehicleCapacity} onChangeText={field('vehicleCapacity')} keyboardType="numeric" />
+            <FormField label={t('vehicleTypeOptional')} value={values.vehicleType} onChangeText={field('vehicleType')} icon="car-outline" />
+            <FormField label={t('capacityKgOptional')} value={values.vehicleCapacity} onChangeText={field('vehicleCapacity')} keyboardType="numeric" />
           </>
         ) : null}
-        <FormField label="Password (4+ characters)" value={values.password} onChangeText={field('password')} secureTextEntry autoComplete="new-password" icon="lock-closed-outline" />
+        <FormField label={t('passwordMin4')} value={values.password} onChangeText={field('password')} secureTextEntry autoComplete="new-password" icon="lock-closed-outline" />
         {error ? <Notice tone="error" message={error} /> : null}
         <PrimaryButton
-          label={busy ? 'Creating account…' : 'Create account'}
+          label={busy ? t('creatingAccount') : t('createAccount')}
           icon="checkmark-circle-outline"
           loading={busy}
           disabled={busy}
@@ -167,9 +169,9 @@ export default function RegisterScreen() {
       </SurfaceCard>
 
       <View style={styles.footer}>
-        <AppText color={colors.muted}>Already registered? </AppText>
+        <AppText color={colors.muted}>{t('alreadyRegistered')} </AppText>
         <AppText variant="label" color={colors.primary} onPress={() => router.replace('/login')}>
-          Sign in
+          {t('signIn')}
         </AppText>
       </View>
     </AppScreen>

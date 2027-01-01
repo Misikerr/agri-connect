@@ -8,6 +8,7 @@ import { Notice } from '@/components/Notice';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { ApiError, resolveMediaUrl, uploadImageAsset } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { nativeAssetToDataUrl, pickWebImageFiles, type PreparedImagePayload } from '@/utils/uploadImage';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -20,6 +21,7 @@ type Props = {
 type InputMode = 'file' | 'link';
 
 export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
+  const { t } = useLanguage();
   const [mode, setMode] = useState<InputMode>('file');
   const [linkInput, setLinkInput] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -183,9 +185,9 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
     <SurfaceCard style={styles.card}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <AppText variant="title">Cover & product photos</AppText>
+          <AppText variant="title">{t('coverPhotosTitle')}</AppText>
           <AppText variant="caption" color={colors.muted}>
-            Attach a cover photo that buyers see first in the marketplace ({images.length}/{maxImages})
+            {t('coverPhotosSub', { count: images.length, max: maxImages })}
           </AppText>
         </View>
       </View>
@@ -225,7 +227,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
         >
           <Ionicons name="cloud-upload-outline" size={16} color={mode === 'file' ? colors.white : colors.primaryDark} />
           <AppText variant="label" color={mode === 'file' ? colors.white : colors.primaryDark}>
-            Upload file
+            {t('uploadFileTab')}
           </AppText>
         </Pressable>
         <Pressable
@@ -236,7 +238,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
         >
           <Ionicons name="link-outline" size={16} color={mode === 'link' ? colors.white : colors.primaryDark} />
           <AppText variant="label" color={mode === 'link' ? colors.white : colors.primaryDark}>
-            Image link
+            {t('imageLinkTab')}
           </AppText>
         </Pressable>
       </View>
@@ -252,17 +254,17 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
           </View>
           <AppText variant="label" color={colors.text}>
             {uploading
-              ? 'Uploading photo…'
+              ? t('uploadingPhoto')
               : coverUri
-                ? 'Replace cover or add more photos'
-                : 'Attach your cover photo'}
+                ? t('replaceOrAddPhotos')
+                : t('attachYourCoverPhoto')}
           </AppText>
           <AppText variant="caption" color={colors.muted} style={styles.dropSub}>
             Supports JPEG, PNG, WebP, or GIF (up to 10 MB each)
           </AppText>
           <View style={styles.uploadButtons}>
             <PrimaryButton
-              label={coverUri ? 'Replace cover photo' : 'Attach cover photo'}
+              label={coverUri ? t('replaceCoverPhotoBtn') : t('attachCoverPhotoBtn')}
               icon="image-outline"
               size="sm"
               disabled={uploading}
@@ -270,7 +272,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             />
             {coverUri && remaining > 0 ? (
               <PrimaryButton
-                label="Add more photos"
+                label={t('addMorePhotosBtn')}
                 icon="add-circle-outline"
                 variant="secondary"
                 size="sm"
@@ -280,7 +282,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             ) : null}
             {Platform.OS !== 'web' ? (
               <PrimaryButton
-                label="Take photo"
+                label={t('takePhotoBtn')}
                 icon="camera-outline"
                 variant="outline"
                 size="sm"
@@ -293,7 +295,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
       ) : (
         <View style={styles.linkPanel}>
           <FormField
-            label="Paste public image URL"
+            label={t('pasteImageUrl')}
             value={linkInput}
             onChangeText={setLinkInput}
             placeholder="https://example.com/harvest-photo.jpg"
@@ -303,7 +305,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             onSubmitEditing={addImageLink}
           />
           <PrimaryButton
-            label={coverUri ? 'Add image link' : 'Set link as cover photo'}
+            label={coverUri ? t('addImageLink') : t('setLinkAsCover')}
             icon="add-circle-outline"
             variant="secondary"
             size="sm"
@@ -348,7 +350,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
                 </View>
                 <Pressable onPress={() => makeCover(index)} style={styles.coverAction}>
                   <AppText variant="micro" color={colors.white}>
-                    Set as cover
+                    {t('setAsCover')}
                   </AppText>
                 </Pressable>
               </View>
