@@ -1,82 +1,102 @@
 # Agri Connect
 
-Agri Connect is a MERN + React Native mobile B2B marketplace for Ethiopian agricultural cooperatives, commercial farms, B2B buyers (hotels, restaurants, wholesalers), and regional transporters. The mobile app (Expo + React Native) talks to an Express + Node.js REST API backed by MongoDB.
+**Direct B2B agricultural marketplace and regional logistics platform for Ethiopia.**
 
-## Stack
+Agri Connect connects agricultural cooperatives and commercial farms directly with B2B buyers (hotels, restaurants, wholesalers, and retailers) and regional transporters. By uniting bulk produce discovery, order management, delivery dispatch, payment verification, and market price insights in one mobile app, the platform reduces intermediary overhead and makes regional supply chains transparent and reliable.
 
-- **Mobile Client:** React Native + Expo Router (`app/`, `src/`)
-- **Backend API:** Node.js + Express (`backend/src/`)
-- **Database:** MongoDB via Mongoose (works with local **MongoDB Community Server** or **MongoDB Atlas** — no Docker required)
+---
 
-## Open and run from VS Code
+## Core Capabilities by Role
 
-Open this `agri-connect` folder in VS Code.
+- **Farmers & Cooperatives (`farmer`)**
+  - Publish and manage bulk produce listings with pricing, minimum order quantities, grade, harvest date, and photos.
+  - Accept or reject buyer requests with automatic stock reservation and earnings tracking.
+  - Coordinate directly with buyers and track regional price benchmarks.
 
-### 1. Start MongoDB (Local or Atlas)
+- **B2B Buyers (`buyer`)**
+  - Browse active farm supply across regions, search by crop or category, and filter by location.
+  - Compare live category price ranges and 30-day platform demand insights.
+  - Place single-item or multi-item cart orders, submit payment proof, track deliveries, chat with farmers, and leave reviews.
 
-- **Option A — Local MongoDB Community Server:** Install [MongoDB Community Server](https://www.mongodb.com/try/download/community) on Windows (it runs as a Windows service on `mongodb://127.0.0.1:27017` automatically).
-- **Option B — MongoDB Atlas (free cloud database):** Create a free cluster on [MongoDB Atlas](https://www.mongodb.com/atlas) and put its `mongodb+srv://...` connection string in `backend/.env` as `MONGODB_URI`.
+- **Transporters (`transporter`)**
+  - View available regional pickup jobs matching their operating areas.
+  - Claim deliveries, update transit status (`picked_up` → `in_transit` → `delivered`), open map routes, and contact farmers or buyers.
 
-### 2. Configure and start the Express API
+- **Administrators (`admin`)**
+  - Verify user accounts, moderate product listings, and review manual transfer or cash-on-delivery payments.
+  - Manage disputes and refunds, configure platform commission rates, and inspect the audit trail.
 
-In a VS Code terminal at the project root:
+---
+
+## Tech Stack
+
+- **Mobile Client:** React Native, Expo SDK 58, Expo Router, TypeScript (`app/`, `src/`)
+- **Backend API:** Node.js, Express 5, TypeScript, Zod validation, JWT authentication (`backend/src/`)
+- **Database:** MongoDB with Mongoose (`backend/src/models/`)
+
+---
+
+## Project Structure
+
+```text
+app/                  Expo Router screens for Buyer, Farmer, Transporter, and Admin flows
+src/
+  components/         Shared UI components
+  hooks/              Data-fetching hooks
+  services/           API client, configurable server URL, and secure token storage
+  state/              Session and shopping cart context
+  types/              Shared TypeScript domain types
+backend/
+  src/models/         Mongoose schemas (User, Product, Order, Delivery, Payment, Review, Message, Notification)
+  src/routes/         REST API endpoints under /api
+render.yaml           Render deployment blueprint for the backend API
+eas.json              EAS Build profiles (including preview Android APK)
+```
+
+---
+
+## Getting Started
+
+### Prerequisites
+- Node.js 22+
+- A MongoDB instance (local MongoDB or MongoDB Atlas)
+
+### 1. Configure Environment Variables
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
+Copy-Item .env.example .env
 ```
 
-Edit `backend/.env`. Replace `JWT_SECRET` with a private random value of at least 32 characters, set `ADMIN_PHONE` and `ADMIN_PASSWORD` (at least 12 characters), and verify `MONGODB_URI`.
+Update `backend/.env` with your `MONGODB_URI`, a 32+ character `JWT_SECRET`, and administrator credentials (`ADMIN_PHONE` and `ADMIN_PASSWORD`).
 
-Install dependencies once, seed the administrator and sample products/users, and start the API:
+### 2. Install Dependencies & Seed Data
 
 ```powershell
 npm install
 npm run api:seed-admin
 npm run api:seed-demo
+```
+
+### 3. Run Locally
+
+Start the Express API (`http://localhost:4000`, health check at `/health`):
+
+```powershell
 npm run api:dev
 ```
 
-The API listens on `http://localhost:4000`; its health endpoint is `http://localhost:4000/health`. Keep this terminal running.
-
-### 3. Start the React Native mobile app (Expo)
-
-In a second VS Code terminal at the project root:
+In a second terminal, start the Expo app:
 
 ```powershell
-Copy-Item .env.example .env
 npm run start
 ```
 
-- **Physical phone (Android / iOS):** Install **Expo Go** on your phone, connect to the same Wi-Fi as your PC, and scan the QR code shown in the terminal.
-- **Android Emulator:** Press `a` in the Expo terminal (or run `npm run android`).
-- **iOS Simulator (macOS):** Press `i` in the Expo terminal (or run `npm run ios`).
+Open with **Expo Go** (same Wi-Fi), Android Emulator (`a`), or Web (`w`). Users can sign in with email or Ethiopian phone numbers starting with `09...` or `+251...`.
 
-You can also run these from **Terminal → Run Task...** using the tasks in `.vscode/tasks.json`.
+---
 
-## Included product flows
+## Deployment & Mobile Builds
 
-- Phone/email and password registration, login, session persistence in `expo-secure-store`, role-based screens, editable profile, and administrator account verification.
-- Farmer listing create, update, moderation, archive, and inventory; buyer search, location filters, product details, cart, and batch checkout requests.
-- Server-calculated commissions and stock reservation when a farmer accepts an order.
-- Order status transitions, transporter claim and delivery tracking, in-app messages, notifications, and reviews.
-- Cash-on-delivery/manual-transfer payment records with administrator review. A receipt or reference never counts as proof of settlement by itself.
-- Administrator user/listing/payment/dispute review, refund recording, audit trail, and platform overview.
-- Administrator-configurable commission rate for new orders; each order snapshots its rate and amount when placed.
-- Market price comparison and a 30-day platform-demand baseline from current listings and fulfilled platform orders.
-
-## Backend routes
-
-The API is mounted under `/api`. Main groups are `/auth`, `/products`, `/orders`, `/payments`, `/deliveries`, `/messages`, `/reviews`, `/notifications`, `/uploads`, `/market/insights`, and protected `/admin` routes. Role checks and ownership checks are enforced on the server.
-
-## Project layout
-
-```text
-app/                  Expo Router mobile screens for all four roles
-src/components/       Shared React Native interface components
-src/services/         API client and secure token storage
-src/state/            Session and cart state
-src/theme/            Design tokens
-src/types/            Client domain types
-backend/src/models/   Mongoose schemas
-backend/src/routes/   REST endpoints and business rules
-```
+- **Cloud API (Render):** Push this repository to GitHub and create a Blueprint from `render.yaml` (or a Web Service pointing to `backend/` with `npm install` and `npm run start`).
+- **Android APK (EAS):** Configure `EXPO_PUBLIC_API_URL` in `eas.json` and run `eas build -p android --profile preview`. You can also switch or test API server URLs anytime from the **Server** panel on the app's Sign in screen.
