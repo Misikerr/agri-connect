@@ -71,6 +71,9 @@ interface AdminOrder {
   _id: string;
   productName: string;
   subtotal: number;
+  commissionRate?: number;
+  commissionAmount?: number;
+  farmerEarnings?: number;
   status: string;
   paymentStatus: string;
   createdAt: string;
@@ -534,6 +537,13 @@ function AdminDashboard() {
               <AppText variant="caption" color={colors.textSecondary}>
                 {order.buyer?.fullName || 'Buyer'} → {order.farmer?.fullName || 'Farmer'}
               </AppText>
+              {order.commissionAmount !== undefined && order.farmerEarnings !== undefined ? (
+                <AppText variant="caption" color={colors.primaryDark}>
+                  Commission: {order.commissionAmount.toLocaleString()} ETB
+                  {order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''} · Farmer share:{' '}
+                  {order.farmerEarnings.toLocaleString()} ETB
+                </AppText>
+              ) : null}
               <AppText variant="caption" color={colors.muted}>
                 Order: {order.status.replaceAll('_', ' ')} · Payment: {order.paymentStatus} ·{' '}
                 {new Date(order.createdAt).toLocaleDateString()}

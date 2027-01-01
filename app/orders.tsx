@@ -141,11 +141,26 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             {order.paymentMethod ? ` · ${order.paymentMethod === 'cash_on_delivery' ? 'COD' : 'Transfer'}` : ''}
           </AppText>
         </View>
-        {user?.role === 'farmer' ? (
-          <View style={styles.summaryCell}>
-            <AppText variant="micro" color={colors.muted}>YOUR SHARE</AppText>
-            <AppText variant="label" color={colors.primary}>{order.farmerEarnings.toLocaleString()} ETB</AppText>
-          </View>
+        {user?.role === 'farmer' || user?.role === 'admin' ? (
+          <>
+            <View style={styles.summaryCell}>
+              <AppText variant="micro" color={colors.muted}>
+                COMMISSION{order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''}
+              </AppText>
+              <AppText variant="label" color={user?.role === 'farmer' ? colors.danger : colors.primaryDark}>
+                {user?.role === 'farmer' ? '-' : '+'}
+                {(order.commissionAmount ?? 0).toLocaleString()} ETB
+              </AppText>
+            </View>
+            <View style={styles.summaryCell}>
+              <AppText variant="micro" color={colors.muted}>
+                {user?.role === 'farmer' ? 'YOUR SHARE' : 'FARMER SHARE'}
+              </AppText>
+              <AppText variant="label" color={colors.primary}>
+                {(order.farmerEarnings ?? 0).toLocaleString()} ETB
+              </AppText>
+            </View>
+          </>
         ) : null}
       </View>
 
@@ -445,12 +460,13 @@ const styles = StyleSheet.create({
   titleCol: { flex: 1, gap: 2 },
   summaryGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,
     padding: spacing.sm + 2,
     gap: spacing.md
   },
-  summaryCell: { flex: 1, gap: 2 },
+  summaryCell: { flexGrow: 1, flexBasis: '42%', minWidth: 120, gap: 2 },
   cap: { textTransform: 'capitalize' },
   infoRows: { gap: 4 },
   infoLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },

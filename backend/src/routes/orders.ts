@@ -51,7 +51,13 @@ ordersRouter.get('/', async (req: AuthenticatedRequest, res) => {
   const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), delivery]));
   const reviewedOrders = user.role === 'buyer' ? await Review.find({ buyer: user.id, order: { $in: orders.map(order => order._id) } }).select('order').lean() : [];
   const reviewedIds = new Set(reviewedOrders.map(review => review.order.toString()));
-  const items = orders.map(order => ({ ...order, delivery: deliveryByOrder.get(order._id.toString()) ?? null, reviewed: reviewedIds.has(order._id.toString()) }));
+  const showCommission = user.role === 'admin' || user.role === 'farmer';
+  const items = orders.map(order => {
+    const base = { ...order, delivery: deliveryByOrder.get(order._id.toString()) ?? null, reviewed: reviewedIds.has(order._id.toString()) };
+    if (showCommission) return base;
+    const { commissionRate: _cr, commissionAmount: _ca, farmerEarnings: _fe, ...withoutCommission } = base;
+    return withoutCommission;
+  });
   res.json({ items });
 });
 

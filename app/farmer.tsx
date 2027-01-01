@@ -50,7 +50,8 @@ function FarmerDashboard() {
   const pendingOrders = orders.data?.items.filter(order => order.status === 'requested').length ?? 0;
   const listed = products.data?.items.filter(product => product.status === 'active').length ?? 0;
   const completedOrders = orders.data?.items.filter(order => order.status === 'completed') ?? [];
-  const farmerEarnings = completedOrders.reduce((total, order) => total + order.farmerEarnings, 0);
+  const farmerEarnings = completedOrders.reduce((total, order) => total + (order.farmerEarnings ?? 0), 0);
+  const totalCommissionPaid = completedOrders.reduce((total, order) => total + (order.commissionAmount ?? 0), 0);
 
   return (
     <AppScreen
@@ -157,7 +158,7 @@ function FarmerDashboard() {
           </View>
         </View>
         <AppText variant="caption" color={colors.textSecondary}>
-          {completedOrders.length} completed orders · before any delivery costs
+          {completedOrders.length} completed orders · {totalCommissionPaid.toLocaleString()} ETB platform commission deducted
         </AppText>
       </SurfaceCard>
 
@@ -315,6 +316,12 @@ function FarmerDashboard() {
             {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} ETB ·{' '}
             {order.paymentMethod === 'manual_transfer' ? 'Bank transfer' : 'Cash on delivery'}
           </AppText>
+          {order.commissionAmount !== undefined && order.farmerEarnings !== undefined ? (
+            <AppText variant="caption" color={colors.primaryDark}>
+              Your net: {order.farmerEarnings.toLocaleString()} ETB · Commission: {order.commissionAmount.toLocaleString()} ETB
+              {order.commissionRate !== undefined ? ` (${Math.round(order.commissionRate * 1000) / 10}%)` : ''}
+            </AppText>
+          ) : null}
           <AppText variant="caption" color={colors.textSecondary}>
             Buyer: {order.buyer?.fullName || 'Buyer'} · {order.deliveryRegion}
           </AppText>

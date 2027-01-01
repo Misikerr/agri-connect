@@ -33,8 +33,9 @@ export interface OrderSummary {
   unit: string;
   unitPrice: number;
   subtotal: number;
-  commissionAmount: number;
-  farmerEarnings: number;
+  commissionRate?: number;
+  commissionAmount?: number;
+  farmerEarnings?: number;
   deliveryRegion: string;
   deliveryZone?: string;
   deliveryAddress: string;
