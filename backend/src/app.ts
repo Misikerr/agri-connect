@@ -14,7 +14,7 @@ import { reviewsRouter } from './routes/reviews.js';
 import { adminRouter } from './routes/admin.js';
 import { notificationsRouter } from './routes/notifications.js';
 import { marketRouter } from './routes/market.js';
-import { uploadsDir, uploadsRouter } from './routes/uploads.js';
+import { serveUploadedImage, uploadsDir, uploadsRouter } from './routes/uploads.js';
 
 export const app = express();
 
@@ -25,7 +25,8 @@ app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
 app.use(cors({ origin: allowedOrigins.includes('*') ? true : allowedOrigins, credentials: false }));
 app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', index: false }));
-app.use('/api/uploads', express.json({ limit: '8mb' }), uploadsRouter);
+app.get('/uploads/:filename', serveUploadedImage);
+app.use('/api/uploads', express.json({ limit: '16mb' }), uploadsRouter);
 app.use(express.json({ limit: '1mb' }));
 app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false }));
 

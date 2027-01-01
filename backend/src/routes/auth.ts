@@ -13,7 +13,7 @@ const registrationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   phoneNumber: z.string().trim().min(7).max(24),
   email: z.email().optional().or(z.literal('')),
-  password: z.string().min(8).max(128),
+  password: z.string().min(4).max(128),
   role: z.enum(['farmer', 'buyer', 'transporter']),
   region: z.string().trim().max(100).optional(),
   zone: z.string().trim().max(100).optional(),

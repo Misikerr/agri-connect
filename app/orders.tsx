@@ -91,7 +91,9 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
   const { user } = useSession();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('manual_transfer');
+  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>(
+    order.paymentMethod ?? 'manual_transfer'
+  );
   const [proofUrl, setProofUrl] = useState('');
   const [showDispute, setShowDispute] = useState(false);
   const [disputeReason, setDisputeReason] = useState('');
@@ -134,7 +136,10 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
         </View>
         <View style={styles.summaryCell}>
           <AppText variant="micro" color={colors.muted}>PAYMENT</AppText>
-          <AppText variant="label" style={styles.cap}>{order.paymentStatus}</AppText>
+          <AppText variant="label" style={styles.cap}>
+            {order.paymentStatus}
+            {order.paymentMethod ? ` · ${order.paymentMethod === 'cash_on_delivery' ? 'COD' : 'Transfer'}` : ''}
+          </AppText>
         </View>
         {user?.role === 'farmer' ? (
           <View style={styles.summaryCell}>
@@ -245,22 +250,27 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
       ) : null}
 
       {user?.role === 'buyer' && order.status === 'requested' ? (
-        <PrimaryButton
-          label="Cancel request"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onPress={() =>
-            confirmAction(
-              'Cancel this request?',
-              'The farmer will be notified that you no longer need this order.',
-              'Cancel order',
-              () => {
-                void act(`/orders/${order._id}/cancel`);
-              }
-            )
-          }
-        />
+        <View style={styles.sectionBox}>
+          <AppText variant="caption" color={colors.textSecondary}>
+            Requested ({order.paymentMethod === 'manual_transfer' ? 'Manual transfer' : 'Cash on delivery'}). Waiting for the farmer to accept.
+          </AppText>
+          <PrimaryButton
+            label="Cancel request"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onPress={() =>
+              confirmAction(
+                'Cancel this request?',
+                'The farmer will be notified that you no longer need this order.',
+                'Cancel order',
+                () => {
+                  void act(`/orders/${order._id}/cancel`);
+                }
+              )
+            }
+          />
+        </View>
       ) : null}
 
       {user?.role === 'buyer' && order.status === 'delivered' ? (
@@ -318,12 +328,11 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           </View>
           {paymentMethod === 'manual_transfer' ? (
             <FormField
-              label="Payment receipt URL"
+              label="Transfer reference or receipt URL"
               value={proofUrl}
               onChangeText={setProofUrl}
               autoCapitalize="none"
-              keyboardType="url"
-              placeholder="https://…"
+              placeholder="e.g. CBE-FT26123456 or https://…"
             />
           ) : null}
           <PrimaryButton

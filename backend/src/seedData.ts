@@ -9,7 +9,7 @@ import { Message } from './models/Message.js';
 import { Review } from './models/Review.js';
 import { Notification } from './models/Notification.js';
 
-const DEMO_PASSWORD = process.env.DEMO_USER_PASSWORD ?? 'AgriDemo2026!';
+const DEMO_PASSWORD = process.env.DEMO_USER_PASSWORD ?? '1234';
 
 const demoAccounts = [
   {

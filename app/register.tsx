@@ -65,8 +65,8 @@ export default function RegisterScreen() {
       setError('Enter your region.');
       return;
     }
-    if (values.password.length < 8) {
-      setError('Password must be at least 8 characters.');
+    if (values.password.length < 4) {
+      setError('Password must be at least 4 characters.');
       return;
     }
 
@@ -155,7 +155,7 @@ export default function RegisterScreen() {
             <FormField label="Capacity in kg (optional)" value={values.vehicleCapacity} onChangeText={field('vehicleCapacity')} keyboardType="numeric" />
           </>
         ) : null}
-        <FormField label="Password (8+ characters)" value={values.password} onChangeText={field('password')} secureTextEntry autoComplete="new-password" icon="lock-closed-outline" />
+        <FormField label="Password (4+ characters)" value={values.password} onChangeText={field('password')} secureTextEntry autoComplete="new-password" icon="lock-closed-outline" />
         {error ? <Notice tone="error" message={error} /> : null}
         <PrimaryButton
           label={busy ? 'Creating account…' : 'Create account'}

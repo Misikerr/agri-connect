@@ -39,6 +39,7 @@ export interface OrderSummary {
   deliveryZone?: string;
   deliveryAddress: string;
   status: OrderStatus;
+  paymentMethod?: 'cash_on_delivery' | 'manual_transfer';
   paymentStatus: PaymentStatus;
   delivery?: { status: string; transporter?: FarmerSummary } | null;
   reviewed?: boolean;

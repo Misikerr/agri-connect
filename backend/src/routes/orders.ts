@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { runInTransaction, withSession } from '../db.js';
 import { HttpError } from '../errors.js';
 import { Order, type OrderStatus } from '../models/Order.js';
+import { Payment } from '../models/Payment.js';
 import { Product } from '../models/Product.js';
 import { User } from '../models/User.js';
 import { Delivery } from '../models/Delivery.js';
@@ -19,6 +20,8 @@ const createOrderSchema = z.object({
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
   deliveryAddress: z.string().trim().min(3).max(500),
+  paymentMethod: z.enum(['cash_on_delivery', 'manual_transfer']).default('cash_on_delivery'),
+  paymentReference: z.string().trim().max(500).optional(),
   requestedDeliveryDate: z.coerce.date().optional()
 });
 const checkoutSchema = z.object({
@@ -26,6 +29,8 @@ const checkoutSchema = z.object({
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
   deliveryAddress: z.string().trim().min(3).max(500),
+  paymentMethod: z.enum(['cash_on_delivery', 'manual_transfer']).default('cash_on_delivery'),
+  paymentReference: z.string().trim().max(500).optional(),
   requestedDeliveryDate: z.coerce.date().optional()
 }).refine(data => new Set(data.items.map(item => item.productId.toLowerCase())).size === data.items.length, 'Each product can appear only once in the cart');
 
@@ -60,6 +65,7 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
   const commissionRate = await getCommissionRate();
   const subtotal = Math.round(data.quantity * product.pricePerUnit * 100) / 100;
   const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
+  const hasSubmittedProof = data.paymentMethod === 'manual_transfer' && Boolean(data.paymentReference && data.paymentReference.length >= 3);
   const order = await Order.create({
     buyer: req.user!.id,
     farmer: product.farmer,
@@ -78,8 +84,19 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
     deliveryAddress: data.deliveryAddress,
     requestedDeliveryDate: data.requestedDeliveryDate,
     status: 'requested',
-    paymentStatus: 'unpaid'
+    paymentMethod: data.paymentMethod,
+    paymentStatus: hasSubmittedProof ? 'submitted' : 'unpaid'
   });
+  if (hasSubmittedProof) {
+    await Payment.create({
+      order: order._id,
+      buyer: req.user!.id,
+      method: 'manual_transfer',
+      amount: subtotal,
+      proofUrl: data.paymentReference,
+      status: 'submitted'
+    });
+  }
   await notifyUser(product.farmer.toString(), 'order', 'New order request', `${data.quantity} ${product.unit} of ${product.name} was requested.`, order.id);
   res.status(201).json({ item: order });
 });
@@ -88,6 +105,7 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
   if (req.user?.accountStatus !== 'verified') throw new HttpError(403, 'Your buyer account must be verified before placing orders');
   const data = checkoutSchema.parse(req.body);
   const commissionRate = await getCommissionRate();
+  const hasSubmittedProof = data.paymentMethod === 'manual_transfer' && Boolean(data.paymentReference && data.paymentReference.length >= 3);
   const createdOrders = await runInTransaction(async (session) => {
     const orders: InstanceType<typeof Order>[] = [];
     for (const item of data.items) {
@@ -115,10 +133,21 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
         deliveryAddress: data.deliveryAddress,
         requestedDeliveryDate: data.requestedDeliveryDate,
         status: 'requested',
-        paymentStatus: 'unpaid'
+        paymentMethod: data.paymentMethod,
+        paymentStatus: hasSubmittedProof ? 'submitted' : 'unpaid'
       }], withSession(session));
       const order = created[0];
       if (!order) throw new HttpError(500, 'The order could not be created');
+      if (hasSubmittedProof) {
+        await Payment.create([{
+          order: order._id,
+          buyer: req.user!.id,
+          method: 'manual_transfer',
+          amount: subtotal,
+          proofUrl: data.paymentReference,
+          status: 'submitted'
+        }], withSession(session));
+      }
       orders.push(order);
     }
     return orders;

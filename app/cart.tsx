@@ -29,14 +29,24 @@ function CartContents() {
   const [region, setRegion] = useState(user?.region ?? '');
   const [zone, setZone] = useState(user?.zone ?? '');
   const [address, setAddress] = useState(user?.address ?? '');
+  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('cash_on_delivery');
+  const [paymentReference, setPaymentReference] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
 
   async function checkout() {
-    setBusy(true);
     setError('');
     setSuccess('');
+    if (!region.trim()) {
+      setError('Enter your delivery region before proceeding to checkout.');
+      return;
+    }
+    if (address.trim().length < 3) {
+      setError('Enter your delivery address (at least 3 characters) before proceeding to checkout.');
+      return;
+    }
+    setBusy(true);
     try {
       const result = await authenticatedRequest<{ items: Array<{ _id: string }> }>('/orders/checkout', {
         method: 'POST',
@@ -44,11 +54,16 @@ function CartContents() {
           items: cart.items.map(item => ({ productId: item.product._id, quantity: item.quantity })),
           deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
-          deliveryAddress: address.trim()
+          deliveryAddress: address.trim(),
+          paymentMethod,
+          ...(paymentMethod === 'manual_transfer' && paymentReference.trim()
+            ? { paymentReference: paymentReference.trim() }
+            : {})
         })
       });
       cart.clear();
-      setSuccess(`${result.items.length} order request${result.items.length === 1 ? '' : 's'} sent to the farmers.`);
+      setPaymentReference('');
+      setSuccess(`${result.items.length} order request${result.items.length === 1 ? '' : 's'} sent to the farmer.`);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Checkout could not be completed');
     } finally {
@@ -64,9 +79,14 @@ function CartContents() {
         subtitle="Review quantities and delivery details before sending order requests."
       />
       {error ? <Notice tone="error" message={error} /> : null}
-      {success ? <Notice tone="success" message={success} /> : null}
-      {!cart.items.length ? (
-        <Notice message={success || 'Your cart is empty. Add produce from the marketplace to start an order.'} />
+      {success ? (
+        <View style={styles.successBox}>
+          <Notice tone="success" message={success} />
+          <PrimaryButton label="View my orders" icon="receipt-outline" onPress={() => router.replace('/orders')} />
+        </View>
+      ) : null}
+      {!cart.items.length && !success ? (
+        <Notice message="Your cart is empty. Add produce from the marketplace to start an order." />
       ) : null}
 
       {cart.items.map(({ product, quantity }) => {
@@ -148,14 +168,59 @@ function CartContents() {
 
           <SurfaceCard>
             <AppText variant="title">Delivery destination</AppText>
-            <FormField label="Delivery region" value={region} onChangeText={setRegion} icon="location-outline" />
-            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} />
-            <FormField label="Delivery address" value={address} onChangeText={setAddress} multiline />
+            <FormField label="Delivery region" value={region} onChangeText={setRegion} placeholder="e.g. Addis Ababa, Oromia" icon="location-outline" />
+            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} placeholder="e.g. Bole, East Shewa" />
+            <FormField label="Delivery address" value={address} onChangeText={setAddress} placeholder="Street, landmark, or loading bay" multiline />
+          </SurfaceCard>
+
+          <SurfaceCard>
+            <AppText variant="title">Payment method</AppText>
+            <View style={styles.payMethods}>
+              <Pressable
+                onPress={() => setPaymentMethod('cash_on_delivery')}
+                style={[styles.payOption, paymentMethod === 'cash_on_delivery' && styles.payOptionActive]}
+              >
+                <Ionicons
+                  name="cash-outline"
+                  size={18}
+                  color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}
+                />
+                <AppText variant="label" color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}>
+                  Cash on delivery
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => setPaymentMethod('manual_transfer')}
+                style={[styles.payOption, paymentMethod === 'manual_transfer' && styles.payOptionActive]}
+              >
+                <Ionicons
+                  name="card-outline"
+                  size={18}
+                  color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}
+                />
+                <AppText variant="label" color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}>
+                  Bank / Manual transfer
+                </AppText>
+              </Pressable>
+            </View>
+            {paymentMethod === 'manual_transfer' ? (
+              <FormField
+                label="Transfer reference or receipt URL (optional)"
+                value={paymentReference}
+                onChangeText={setPaymentReference}
+                autoCapitalize="none"
+                placeholder="You can also submit this later in My orders"
+              />
+            ) : (
+              <AppText variant="caption" color={colors.muted}>
+                Pay upon delivery. Once the farmer accepts, you can track and confirm your order in My orders.
+              </AppText>
+            )}
             <PrimaryButton
-              label={busy ? 'Sending order requests…' : 'Send order requests'}
-              icon="paper-plane-outline"
+              label={busy ? 'Sending order requests…' : 'Proceed to checkout'}
+              icon="checkmark-circle-outline"
               loading={busy}
-              disabled={busy || !region.trim() || !address.trim()}
+              disabled={busy}
               onPress={() => void checkout()}
             />
           </SurfaceCard>
@@ -200,5 +265,21 @@ const styles = StyleSheet.create({
   },
   stepBtnDisabled: { opacity: 0.4 },
   stepQty: { minWidth: 68, textAlign: 'center' },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }
+  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  successBox: { gap: spacing.sm },
+  payMethods: { flexDirection: 'row', gap: spacing.sm },
+  payOption: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 11,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1.2,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surfaceMuted
+  },
+  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary }
 });

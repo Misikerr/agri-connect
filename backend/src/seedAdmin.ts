@@ -6,8 +6,8 @@ const phoneNumber = process.env.ADMIN_PHONE;
 const password = process.env.ADMIN_PASSWORD;
 const fullName = process.env.ADMIN_NAME ?? 'Agri Connect Administrator';
 
-if (!phoneNumber || !password || password.length < 12) {
-  throw new Error('Set ADMIN_PHONE and ADMIN_PASSWORD (at least 12 characters) in the environment before seeding an administrator.');
+if (!phoneNumber || !password || password.length < 4) {
+  throw new Error('Set ADMIN_PHONE and ADMIN_PASSWORD (at least 4 characters) in the environment before seeding an administrator.');
 }
 
 await connectDatabase();

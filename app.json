@@ -4,9 +4,15 @@
     "slug": "agri-connect",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/icon.png",
     "scheme": "agriconnect",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F6F9F7",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#126841"
+    },
     "newArchEnabled": true,
     "plugins": [
       "expo-router",
@@ -26,6 +32,10 @@
     },
     "android": {
       "package": "com.agriconnect.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#126841"
+      },
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",

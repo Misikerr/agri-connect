@@ -158,7 +158,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
       mediaTypes: ['images'],
       allowsMultipleSelection: remaining > 1,
       selectionLimit: remaining,
-      quality: 0.82,
+      quality: 0.72,
       base64: true
     });
 
@@ -189,7 +189,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
 
     const result = await ImagePicker.launchCameraAsync({
       mediaTypes: ['images'],
-      quality: 0.82,
+      quality: 0.72,
       base64: true
     });
 
@@ -293,7 +293,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             {uploading ? 'Uploading photo…' : remaining === 0 ? `Maximum of ${maxImages} photos reached` : 'Add photos directly from your device'}
           </AppText>
           <AppText variant="caption" color={colors.muted} style={styles.dropSub}>
-            Supports JPEG, PNG, WebP, or GIF (up to 5 MB each)
+            Supports JPEG, PNG, WebP, or GIF (up to 10 MB each)
           </AppText>
           <View style={styles.uploadButtons}>
             <PrimaryButton

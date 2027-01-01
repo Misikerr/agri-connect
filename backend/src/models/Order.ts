@@ -2,6 +2,7 @@ import { Schema, model, Types } from 'mongoose';
 
 export type OrderStatus = 'requested' | 'accepted' | 'processing' | 'ready_for_pickup' | 'in_transit' | 'delivered' | 'completed' | 'rejected' | 'cancelled' | 'disputed';
 export type PaymentStatus = 'unpaid' | 'submitted' | 'verified' | 'refunded';
+export type PreferredPaymentMethod = 'cash_on_delivery' | 'manual_transfer';
 
 export interface OrderRecord {
   buyer: Types.ObjectId;
@@ -21,6 +22,7 @@ export interface OrderRecord {
   deliveryAddress: string;
   requestedDeliveryDate?: Date;
   status: OrderStatus;
+  paymentMethod?: PreferredPaymentMethod;
   paymentStatus: PaymentStatus;
   transporter?: Types.ObjectId;
   disputeReason?: string;
@@ -46,6 +48,7 @@ const orderSchema = new Schema<OrderRecord>({
   deliveryAddress: { type: String, required: true },
   requestedDeliveryDate: Date,
   status: { type: String, enum: ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'completed', 'rejected', 'cancelled', 'disputed'], default: 'requested', index: true },
+  paymentMethod: { type: String, enum: ['cash_on_delivery', 'manual_transfer'], default: 'cash_on_delivery' },
   paymentStatus: { type: String, enum: ['unpaid', 'submitted', 'verified', 'refunded'], default: 'unpaid' },
   transporter: { type: Schema.Types.ObjectId, ref: 'User' },
   disputeReason: String,

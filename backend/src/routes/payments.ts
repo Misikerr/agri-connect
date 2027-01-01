@@ -12,12 +12,12 @@ export const paymentsRouter = Router();
 paymentsRouter.use(authenticate);
 
 paymentsRouter.post('/orders/:orderId', authorize('buyer'), async (req: AuthenticatedRequest, res) => {
-  const data = z.object({ method: z.enum(['cash_on_delivery', 'manual_transfer']), proofUrl: z.url().optional() }).parse(req.body);
-  if (data.method === 'manual_transfer' && !data.proofUrl) throw new HttpError(400, 'Provide a payment reference URL for manual verification');
+  const data = z.object({ method: z.enum(['cash_on_delivery', 'manual_transfer']), proofUrl: z.string().trim().min(3).max(500).optional() }).parse(req.body);
+  if (data.method === 'manual_transfer' && !data.proofUrl) throw new HttpError(400, 'Provide a payment reference or receipt URL for manual verification');
   const { payment, productName, orderId } = await runInTransaction(async (session) => {
     const order = await Order.findOne({ _id: req.params.orderId, buyer: req.user?.id }).session(session ?? null);
     if (!order) throw new HttpError(404, 'Order not found');
-    if (!['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status)) throw new HttpError(409, 'Payment can only be recorded for an accepted order');
+    if (!['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status)) throw new HttpError(409, 'Payment can only be recorded after the farmer accepts the order');
     if (data.method === 'cash_on_delivery' && order.status !== 'delivered') throw new HttpError(409, 'Cash-on-delivery can be recorded after delivery is confirmed');
     const previous = await Payment.findOne({ order: order.id }).session(session ?? null);
     if (previous && previous.status !== 'rejected') throw new HttpError(409, 'A payment record for this order is already being reviewed or settled');

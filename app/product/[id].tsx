@@ -42,7 +42,10 @@ function ProductDetail() {
   const [address, setAddress] = useState(user?.address ?? '');
   const [region, setRegion] = useState(user?.region ?? '');
   const [zone, setZone] = useState(user?.zone ?? '');
+  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('cash_on_delivery');
+  const [paymentReference, setPaymentReference] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [orderPlaced, setOrderPlaced] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const product = data?.item;
@@ -60,21 +63,40 @@ function ProductDetail() {
 
   async function placeOrder() {
     if (!product) return;
-    setBusy(true);
     setFeedback('');
+    setOrderPlaced(false);
+    if (!validQuantity) {
+      setFeedback(`Enter a quantity between ${product.minimumOrder} and ${product.quantityAvailable} ${product.unit}.`);
+      return;
+    }
+    if (!region.trim()) {
+      setFeedback('Enter your delivery region.');
+      return;
+    }
+    if (address.trim().length < 3) {
+      setFeedback('Enter your delivery address (at least 3 characters).');
+      return;
+    }
+    setBusy(true);
     try {
       await authenticatedRequest('/orders', {
         method: 'POST',
         body: JSON.stringify({
           productId: product._id,
           quantity: Number(quantity),
-          deliveryRegion: region,
+          deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
-          deliveryAddress: address
+          deliveryAddress: address.trim(),
+          paymentMethod,
+          ...(paymentMethod === 'manual_transfer' && paymentReference.trim()
+            ? { paymentReference: paymentReference.trim() }
+            : {})
         })
       });
-      setFeedback('Order request sent to the farmer. You can track it in My orders.');
+      setFeedback('Order request sent to the farmer.');
+      setOrderPlaced(true);
       setQuantity('');
+      setPaymentReference('');
     } catch (reason) {
       setFeedback(reason instanceof Error ? reason.message : 'Order could not be placed');
     } finally {
@@ -283,18 +305,48 @@ function ProductDetail() {
           <SurfaceCard>
             <AppText variant="title">Direct order request</AppText>
             <AppText variant="caption" color={colors.muted}>
-              Send an immediate order request straight to this farmer with your delivery address.
+              Send an immediate order request straight to this farmer with your delivery address and payment preference.
             </AppText>
-            <FormField label="Delivery region" value={region} onChangeText={setRegion} />
-            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} />
-            <FormField label="Delivery address" value={address} onChangeText={setAddress} multiline />
+            <FormField label="Delivery region" value={region} onChangeText={setRegion} placeholder="e.g. Addis Ababa, Oromia" />
+            <FormField label="Delivery zone (optional)" value={zone} onChangeText={setZone} placeholder="e.g. Bole" />
+            <FormField label="Delivery address" value={address} onChangeText={setAddress} placeholder="Street, landmark, or loading bay" multiline />
+            <View style={styles.payMethods}>
+              <Pressable
+                onPress={() => setPaymentMethod('cash_on_delivery')}
+                style={[styles.payOption, paymentMethod === 'cash_on_delivery' && styles.payOptionActive]}
+              >
+                <AppText variant="caption" color={paymentMethod === 'cash_on_delivery' ? colors.white : colors.primaryDark}>
+                  Cash on delivery
+                </AppText>
+              </Pressable>
+              <Pressable
+                onPress={() => setPaymentMethod('manual_transfer')}
+                style={[styles.payOption, paymentMethod === 'manual_transfer' && styles.payOptionActive]}
+              >
+                <AppText variant="caption" color={paymentMethod === 'manual_transfer' ? colors.white : colors.primaryDark}>
+                  Bank / Manual transfer
+                </AppText>
+              </Pressable>
+            </View>
+            {paymentMethod === 'manual_transfer' ? (
+              <FormField
+                label="Transfer reference or receipt URL (optional)"
+                value={paymentReference}
+                onChangeText={setPaymentReference}
+                autoCapitalize="none"
+                placeholder="You can also submit this later in My orders"
+              />
+            ) : null}
             <PrimaryButton
-              label={busy ? 'Sending request…' : 'Request order now'}
+              label={busy ? 'Sending request…' : 'Proceed to checkout'}
               icon="paper-plane-outline"
               loading={busy}
-              disabled={busy || !validQuantity || !region.trim() || !address.trim()}
+              disabled={busy}
               onPress={() => void placeOrder()}
             />
+            {orderPlaced ? (
+              <PrimaryButton label="View my orders" variant="secondary" icon="receipt-outline" onPress={() => router.push('/orders')} />
+            ) : null}
           </SurfaceCard>
         </>
       ) : null}
@@ -391,5 +443,17 @@ const styles = StyleSheet.create({
     padding: spacing.md
   },
   cartButtons: { flexDirection: 'row', gap: spacing.sm },
-  flexBtn: { flex: 1 }
+  flexBtn: { flex: 1 },
+  payMethods: { flexDirection: 'row', gap: spacing.sm },
+  payOption: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1.2,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center'
+  },
+  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary }
 });

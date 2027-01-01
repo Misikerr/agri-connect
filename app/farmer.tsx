@@ -58,6 +58,18 @@ function FarmerDashboard() {
       rightAction={
         <View style={styles.headerIcons}>
           <Pressable
+            onPress={() => {
+              products.reload();
+              orders.reload();
+              market.reload();
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh dashboard"
+            style={styles.iconBtn}
+          >
+            <Ionicons name="refresh-outline" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable
             onPress={() => router.push('/notifications')}
             accessibilityRole="button"
             accessibilityLabel="Notifications"
@@ -275,26 +287,80 @@ function FarmerDashboard() {
         );
       })}
 
-      <PageTitle title="Recent orders" subtitle="Latest buyer requests for your produce." />
+      <PageTitle
+        title="Recent orders"
+        subtitle="Latest buyer requests for your produce."
+        right={
+          <Pressable onPress={() => router.push('/orders')}>
+            <AppText variant="caption" color={colors.primary}>
+              View all
+            </AppText>
+          </Pressable>
+        }
+      />
       {orders.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {orders.error ? <Notice tone="error" message={orders.error} /> : null}
       {!orders.loading && !orders.error && !orders.data?.items.length ? (
         <Notice message="No buyer orders yet. Once buyers request your produce, they will show up here." />
       ) : null}
-      {orders.data?.items.slice(0, 3).map(order => (
-        <Pressable key={order._id} onPress={() => router.push('/orders')}>
-          <SurfaceCard style={styles.orderRowCard}>
-            <View style={styles.orderRowTop}>
-              <AppText variant="label" style={styles.productTitle}>
-                {order.productName}
-              </AppText>
-              <StatusBadge status={order.status} />
-            </View>
-            <AppText variant="caption" color={colors.muted}>
-              {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} ETB
+      {orders.data?.items.slice(0, 5).map(order => (
+        <SurfaceCard key={order._id} style={styles.orderRowCard}>
+          <Pressable onPress={() => router.push('/orders')} style={styles.orderRowTop}>
+            <AppText variant="label" style={styles.productTitle}>
+              {order.productName}
             </AppText>
-          </SurfaceCard>
-        </Pressable>
+            <StatusBadge status={order.status} />
+          </Pressable>
+          <AppText variant="caption" color={colors.muted}>
+            {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} ETB ·{' '}
+            {order.paymentMethod === 'manual_transfer' ? 'Bank transfer' : 'Cash on delivery'}
+          </AppText>
+          <AppText variant="caption" color={colors.textSecondary}>
+            Buyer: {order.buyer?.fullName || 'Buyer'} · {order.deliveryRegion}
+          </AppText>
+          {order.status === 'requested' ? (
+            <View style={styles.productActions}>
+              <PrimaryButton
+                label="Accept"
+                icon="checkmark-outline"
+                size="sm"
+                style={styles.flexBtn}
+                onPress={() => {
+                  setActionError('');
+                  void authenticatedRequest(`/orders/${order._id}/decision`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({ decision: 'accept' })
+                  })
+                    .then(() => {
+                      orders.reload();
+                      products.reload();
+                    })
+                    .catch(reason =>
+                      setActionError(reason instanceof Error ? reason.message : 'Order could not be accepted')
+                    );
+                }}
+              />
+              <PrimaryButton
+                label="Reject"
+                variant="danger"
+                size="sm"
+                onPress={() =>
+                  confirmAction('Reject this order?', 'The buyer will be notified.', 'Reject', () => {
+                    setActionError('');
+                    void authenticatedRequest(`/orders/${order._id}/decision`, {
+                      method: 'PATCH',
+                      body: JSON.stringify({ decision: 'reject' })
+                    })
+                      .then(() => orders.reload())
+                      .catch(reason =>
+                        setActionError(reason instanceof Error ? reason.message : 'Order could not be rejected')
+                      );
+                  })
+                }
+              />
+            </View>
+          ) : null}
+        </SurfaceCard>
       ))}
 
       <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />

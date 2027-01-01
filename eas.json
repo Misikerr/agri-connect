@@ -13,13 +13,16 @@
     "preview": {
       "distribution": "internal",
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://172.19.153.229:4000/api"
+        "EXPO_PUBLIC_API_URL": "https://agri-connect-iq8x.onrender.com/api"
       },
       "android": {
         "buildType": "apk"
       }
     },
     "production": {
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://agri-connect-iq8x.onrender.com/api"
+      },
       "android": {
         "buildType": "app-bundle"
       }
