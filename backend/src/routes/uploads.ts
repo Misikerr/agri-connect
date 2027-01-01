@@ -53,8 +53,12 @@ function detectImageExtension(buffer: Buffer): { ext: string; mimeType: string }
 
 uploadsRouter.post('/image', authenticate, async (req, res) => {
   const { dataUrl } = uploadPayloadSchema.parse(req.body);
-  const match = /^data:(image\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
+  const match = /^data:([^;]*);base64,([A-Za-z0-9+/=\s]+)$/i.exec(dataUrl.trim());
   if (!match || !match[2]) {
+    throw new HttpError(400, 'Please upload a valid JPEG, PNG, WebP, or GIF image file');
+  }
+  const declaredMime = (match[1] || '').toLowerCase();
+  if (declaredMime && !declaredMime.startsWith('image/') && declaredMime !== 'application/octet-stream') {
     throw new HttpError(400, 'Please upload a valid JPEG, PNG, WebP, or GIF image file');
   }
 

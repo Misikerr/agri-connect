@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { File as ExpoFile } from 'expo-file-system';
 import { Ionicons } from '@expo/vector-icons';
 import { AppText } from '@/components/AppText';
 import { FormField } from '@/components/FormField';
@@ -9,6 +8,7 @@ import { Notice } from '@/components/Notice';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { ApiError, resolveMediaUrl, uploadImageAsset } from '@/services/api';
+import { nativeAssetToDataUrl, pickWebImageFiles, type PreparedImagePayload } from '@/utils/uploadImage';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 type Props = {
@@ -19,92 +19,41 @@ type Props = {
 
 type InputMode = 'file' | 'link';
 
-function readFileAsDataUrlWeb(file: globalThis.File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') resolve(reader.result);
-      else reject(new Error('Could not read the selected file'));
-    };
-    reader.onerror = () => reject(new Error('Could not read the selected file'));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function optimizeWebImage(file: globalThis.File): Promise<string> {
-  const rawDataUrl = await readFileAsDataUrlWeb(file);
-  if (typeof document === 'undefined' || file.type === 'image/gif' || file.size <= 1_200_000) {
-    return rawDataUrl;
-  }
-
-  return await new Promise(resolve => {
-    const img = new window.Image();
-    img.onload = () => {
-      const maxDimension = 1600;
-      const scale = Math.min(1, maxDimension / Math.max(img.width || 1, img.height || 1));
-      const width = Math.max(1, Math.round((img.width || 1) * scale));
-      const height = Math.max(1, Math.round((img.height || 1) * scale));
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        resolve(rawDataUrl);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, width, height);
-      const targetType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-      resolve(canvas.toDataURL(targetType, 0.84));
-    };
-    img.onerror = () => resolve(rawDataUrl);
-    img.src = rawDataUrl;
-  });
-}
-
-async function nativeAssetToDataUrl(asset: ImagePicker.ImagePickerAsset): Promise<string> {
-  const mimeType = asset.mimeType && asset.mimeType.startsWith('image/') ? asset.mimeType : 'image/jpeg';
-  if (asset.base64) {
-    return `data:${mimeType};base64,${asset.base64}`;
-  }
-  try {
-    const file = new ExpoFile(asset.uri);
-    const base64 = await file.base64();
-    return `data:${mimeType};base64,${base64}`;
-  } catch {
-    const response = await fetch(asset.uri);
-    const blob = await response.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') resolve(reader.result);
-        else reject(new Error('Could not read selected image'));
-      };
-      reader.onerror = () => reject(new Error('Could not read selected image'));
-      reader.readAsDataURL(blob);
-    });
-  }
-}
-
 export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
   const [mode, setMode] = useState<InputMode>('file');
   const [linkInput, setLinkInput] = useState('');
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState('');
+  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
+  const [failedRemote, setFailedRemote] = useState<Record<string, boolean>>({});
 
   const remaining = Math.max(0, maxImages - images.length);
+  const coverUri = images[0];
+  const coverPreviewUri = coverUri ? (failedRemote[coverUri] ? localPreviews[coverUri] : (localPreviews[coverUri] || resolveMediaUrl(coverUri))) : undefined;
 
-  async function uploadDataUrls(items: Array<{ dataUrl: string; filename?: string }>) {
+  async function uploadPrepared(items: PreparedImagePayload[], asCover: boolean) {
     if (!items.length) return;
     setUploading(true);
     setError('');
     try {
       const uploadedUrls: string[] = [];
-      for (const item of items.slice(0, remaining)) {
+      const previewUpdates: Record<string, string> = {};
+      const limit = asCover ? 1 : remaining;
+      for (const item of items.slice(0, limit)) {
         const result = await uploadImageAsset(item);
         uploadedUrls.push(result.url);
+        previewUpdates[result.url] = item.dataUrl;
+      }
+      if (Object.keys(previewUpdates).length) {
+        setLocalPreviews(prev => ({ ...prev, ...previewUpdates }));
       }
       if (uploadedUrls.length) {
-        onChange([...images, ...uploadedUrls].slice(0, maxImages));
+        if (asCover) {
+          const rest = images.slice(1).filter(u => u !== uploadedUrls[0]);
+          onChange([uploadedUrls[0]!, ...rest].slice(0, maxImages));
+        } else {
+          onChange([...images, ...uploadedUrls].slice(0, maxImages));
+        }
       }
     } catch (reason) {
       setError(reason instanceof ApiError ? reason.message : reason instanceof Error ? reason.message : 'Image upload failed');
@@ -113,51 +62,37 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
     }
   }
 
-  function pickFilesOnWeb() {
-    if (typeof document === 'undefined' || remaining === 0 || uploading) return;
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/jpeg,image/png,image/webp,image/gif';
-    input.multiple = remaining > 1;
-    input.onchange = async () => {
-      const files = Array.from(input.files ?? []).slice(0, remaining);
-      if (!files.length) return;
-      setUploading(true);
-      setError('');
+  async function pickImages(asCover: boolean) {
+    if (uploading || (!asCover && remaining === 0)) return;
+    setError('');
+
+    if (Platform.OS === 'web') {
       try {
-        const prepared = await Promise.all(
-          files.map(async file => ({
-            dataUrl: await optimizeWebImage(file),
-            filename: file.name
-          }))
-        );
-        await uploadDataUrls(prepared);
+        setUploading(true);
+        const prepared = await pickWebImageFiles(asCover ? 1 : remaining);
+        if (!prepared.length) {
+          setUploading(false);
+          return;
+        }
+        await uploadPrepared(prepared, asCover);
       } catch (reason) {
-        setError(reason instanceof Error ? reason.message : 'Could not prepare the selected image');
+        setError(reason instanceof Error ? reason.message : 'Could not read the selected image');
         setUploading(false);
       }
-    };
-    input.click();
-  }
-
-  async function pickFromLibrary() {
-    if (remaining === 0 || uploading) return;
-    if (Platform.OS === 'web') {
-      pickFilesOnWeb();
       return;
     }
 
-    setError('');
     const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!permission.granted) {
       setError('Allow photo library access so you can attach product photos from your device.');
       return;
     }
 
+    const allowMulti = !asCover && remaining > 1;
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      allowsMultipleSelection: remaining > 1,
-      selectionLimit: remaining,
+      allowsMultipleSelection: allowMulti,
+      ...(allowMulti ? { selectionLimit: remaining } : {}),
       quality: 0.72,
       base64: true
     });
@@ -166,20 +101,20 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
     setUploading(true);
     try {
       const prepared = await Promise.all(
-        result.assets.slice(0, remaining).map(async asset => ({
+        result.assets.slice(0, asCover ? 1 : remaining).map(async asset => ({
           dataUrl: await nativeAssetToDataUrl(asset),
           filename: asset.fileName ?? undefined
         }))
       );
-      await uploadDataUrls(prepared);
+      await uploadPrepared(prepared, asCover);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not read the selected photo');
       setUploading(false);
     }
   }
 
-  async function takePhoto() {
-    if (remaining === 0 || uploading || Platform.OS === 'web') return;
+  async function takePhoto(asCover: boolean) {
+    if (uploading || Platform.OS === 'web' || (!asCover && remaining === 0)) return;
     setError('');
     const permission = await ImagePicker.requestCameraPermissionsAsync();
     if (!permission.granted) {
@@ -199,7 +134,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
     setUploading(true);
     try {
       const dataUrl = await nativeAssetToDataUrl(asset);
-      await uploadDataUrls([{ dataUrl, filename: asset.fileName ?? undefined }]);
+      await uploadPrepared([{ dataUrl, filename: asset.fileName ?? undefined }], asCover);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not capture photo');
       setUploading(false);
@@ -248,12 +183,38 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
     <SurfaceCard style={styles.card}>
       <View style={styles.header}>
         <View style={styles.headerText}>
-          <AppText variant="title">Product photos</AppText>
+          <AppText variant="title">Cover & product photos</AppText>
           <AppText variant="caption" color={colors.muted}>
-            Upload directly from your device or paste an image link ({images.length}/{maxImages})
+            Attach a cover photo that buyers see first in the marketplace ({images.length}/{maxImages})
           </AppText>
         </View>
       </View>
+
+      {coverUri && coverPreviewUri ? (
+        <View style={styles.coverCard}>
+          <Image
+            source={{ uri: coverPreviewUri }}
+            style={styles.coverImage}
+            resizeMode="cover"
+            onError={() => setFailedRemote(prev => ({ ...prev, [coverUri]: true }))}
+          />
+          <View style={styles.coverOverlay}>
+            <View style={[styles.badge, styles.coverBadge]}>
+              <AppText variant="micro" color={colors.white}>
+                COVER PHOTO
+              </AppText>
+            </View>
+            <Pressable
+              onPress={() => removeAt(0)}
+              accessibilityRole="button"
+              accessibilityLabel="Remove cover photo"
+              style={styles.removeBtn}
+            >
+              <Ionicons name="close" size={14} color={colors.white} />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
 
       <View style={styles.tabs}>
         <Pressable
@@ -290,27 +251,41 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             )}
           </View>
           <AppText variant="label" color={colors.text}>
-            {uploading ? 'Uploading photo…' : remaining === 0 ? `Maximum of ${maxImages} photos reached` : 'Add photos directly from your device'}
+            {uploading
+              ? 'Uploading photo…'
+              : coverUri
+                ? 'Replace cover or add more photos'
+                : 'Attach your cover photo'}
           </AppText>
           <AppText variant="caption" color={colors.muted} style={styles.dropSub}>
             Supports JPEG, PNG, WebP, or GIF (up to 10 MB each)
           </AppText>
           <View style={styles.uploadButtons}>
             <PrimaryButton
-              label={Platform.OS === 'web' ? 'Choose image file' : 'Choose from gallery'}
-              icon="folder-open-outline"
+              label={coverUri ? 'Replace cover photo' : 'Attach cover photo'}
+              icon="image-outline"
               size="sm"
-              disabled={uploading || remaining === 0}
-              onPress={() => void pickFromLibrary()}
+              disabled={uploading}
+              onPress={() => void pickImages(true)}
             />
+            {coverUri && remaining > 0 ? (
+              <PrimaryButton
+                label="Add more photos"
+                icon="add-circle-outline"
+                variant="secondary"
+                size="sm"
+                disabled={uploading}
+                onPress={() => void pickImages(false)}
+              />
+            ) : null}
             {Platform.OS !== 'web' ? (
               <PrimaryButton
                 label="Take photo"
                 icon="camera-outline"
-                variant="secondary"
+                variant="outline"
                 size="sm"
-                disabled={uploading || remaining === 0}
-                onPress={() => void takePhoto()}
+                disabled={uploading || (Boolean(coverUri) && remaining === 0)}
+                onPress={() => void takePhoto(!coverUri)}
               />
             ) : null}
           </View>
@@ -328,7 +303,7 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
             onSubmitEditing={addImageLink}
           />
           <PrimaryButton
-            label="Add image link"
+            label={coverUri ? 'Add image link' : 'Set link as cover photo'}
             icon="add-circle-outline"
             variant="secondary"
             size="sm"
@@ -340,18 +315,26 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
 
       {error ? <Notice tone="error" message={error} /> : null}
 
-      {images.length > 0 ? (
+      {images.length > 1 ? (
         <View style={styles.gallery}>
           {images.map((uri, index) => {
-            const previewUri = resolveMediaUrl(uri);
+            if (index === 0) return null;
+            const previewUri = failedRemote[uri] ? localPreviews[uri] : (localPreviews[uri] || resolveMediaUrl(uri));
             const isUploaded = uri.startsWith('/uploads/');
             return (
               <View key={`${uri}-${index}`} style={styles.thumbCard}>
-                <Image source={{ uri: previewUri }} style={styles.thumbImage} resizeMode="cover" />
+                {previewUri ? (
+                  <Image
+                    source={{ uri: previewUri }}
+                    style={styles.thumbImage}
+                    resizeMode="cover"
+                    onError={() => setFailedRemote(prev => ({ ...prev, [uri]: true }))}
+                  />
+                ) : null}
                 <View style={styles.thumbTop}>
-                  <View style={[styles.badge, index === 0 ? styles.coverBadge : styles.sourceBadge]}>
-                    <AppText variant="micro" color={index === 0 ? colors.white : colors.textSecondary}>
-                      {index === 0 ? 'COVER' : isUploaded ? 'FILE' : 'LINK'}
+                  <View style={[styles.badge, styles.sourceBadge]}>
+                    <AppText variant="micro" color={colors.textSecondary}>
+                      {isUploaded ? 'FILE' : 'LINK'}
                     </AppText>
                   </View>
                   <Pressable
@@ -363,13 +346,11 @@ export function ProductImagePicker({ images, onChange, maxImages = 8 }: Props) {
                     <Ionicons name="close" size={14} color={colors.white} />
                   </Pressable>
                 </View>
-                {index > 0 ? (
-                  <Pressable onPress={() => makeCover(index)} style={styles.coverAction}>
-                    <AppText variant="micro" color={colors.white}>
-                      Set as cover
-                    </AppText>
-                  </Pressable>
-                ) : null}
+                <Pressable onPress={() => makeCover(index)} style={styles.coverAction}>
+                  <AppText variant="micro" color={colors.white}>
+                    Set as cover
+                  </AppText>
+                </Pressable>
               </View>
             );
           })}
@@ -383,6 +364,26 @@ const styles = StyleSheet.create({
   card: { gap: spacing.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   headerText: { flex: 1, gap: 2 },
+  coverCard: {
+    width: '100%',
+    height: 186,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.surfaceMuted,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    position: 'relative'
+  },
+  coverImage: { width: '100%', height: '100%' },
+  coverOverlay: {
+    position: 'absolute',
+    top: spacing.sm,
+    left: spacing.sm,
+    right: spacing.sm,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center'
+  },
   tabs: {
     flexDirection: 'row',
     backgroundColor: colors.surfaceMuted,
@@ -443,12 +444,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center'
   },
-  badge: { borderRadius: radius.pill, paddingHorizontal: 7, paddingVertical: 2 },
+  badge: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
   coverBadge: { backgroundColor: colors.primary },
   sourceBadge: { backgroundColor: 'rgba(255,255,255,0.92)' },
   removeBtn: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     borderRadius: radius.pill,
     backgroundColor: 'rgba(17, 28, 22, 0.72)',
     alignItems: 'center',
