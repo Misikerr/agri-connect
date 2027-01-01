@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { runInTransaction, withSession } from '../db.js';
@@ -71,6 +73,18 @@ adminRouter.patch('/users/:id/status', async (req: AuthenticatedRequest, res) =>
   await recordAdminAction(req.user!.id, 'account_status_changed', 'user', user.id, { accountStatus, deactivatedListings });
   await notifyUser(user.id, 'admin', `Account ${accountStatus}`, `Your Agri Connect account status is now ${accountStatus}.${deactivatedListings ? ` ${deactivatedListings} active listings were taken off the marketplace.` : ''}`);
   res.json({ user });
+});
+
+adminRouter.post('/users/:id/reset-code', async (req: AuthenticatedRequest, res) => {
+  const target = await User.findOne({ _id: req.params.id, role: { $ne: 'admin' } });
+  if (!target) throw new HttpError(404, 'Non-admin account not found');
+  const code = String(crypto.randomInt(100000, 1000000));
+  target.resetCodeHash = await bcrypt.hash(code, 10);
+  target.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  target.resetCodeAttempts = 0;
+  await target.save();
+  await recordAdminAction(req.user!.id, 'password_reset_code_issued', 'user', target.id, {});
+  res.json({ ok: true, resetCode: code, expiresInMinutes: 15 });
 });
 
 adminRouter.get('/products', async (req, res) => {

@@ -97,6 +97,11 @@ export default function LoginScreen() {
           disabled={busy || !login.trim() || !password}
           onPress={() => void submit()}
         />
+        <Pressable onPress={() => router.push('/forgot-password' as never)} style={styles.forgotLink}>
+          <AppText variant="caption" color={colors.primary}>
+            Forgot password?
+          </AppText>
+        </Pressable>
       </SurfaceCard>
       <View style={styles.footer}>
         <AppText color={colors.muted}>New to Agri Connect? </AppText>
@@ -147,6 +152,7 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  forgotLink: { alignSelf: 'flex-end', paddingVertical: 2 },
   footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', paddingVertical: spacing.sm },
   serverToggle: { alignItems: 'center', paddingVertical: spacing.xs },
   serverActions: { flexDirection: 'row', gap: spacing.sm },

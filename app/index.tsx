@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { AppScreen } from '@/components/AppScreen';
 import { AppText } from '@/components/AppText';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -32,7 +31,7 @@ export default function WelcomeScreen() {
         <View style={styles.center}>
           <View style={styles.brandRing}>
             <View style={styles.brandMark}>
-              <Ionicons name="leaf" size={30} color={colors.white} />
+              <Image source={require('../assets/icon.png')} style={styles.brandLogo} resizeMode="cover" />
             </View>
           </View>
 
@@ -87,22 +86,27 @@ const styles = StyleSheet.create({
     gap: spacing.md
   },
   brandRing: {
-    width: 88,
-    height: 88,
-    borderRadius: 28,
+    width: 96,
+    height: 96,
+    borderRadius: 30,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.xs
   },
   brandMark: {
-    width: 64,
-    height: 64,
+    width: 72,
+    height: 72,
     borderRadius: radius.lg,
-    backgroundColor: colors.primary,
+    overflow: 'hidden',
+    backgroundColor: '#126841',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.elevated
+  },
+  brandLogo: {
+    width: '100%',
+    height: '100%'
   },
   brandName: {
     letterSpacing: 1.8

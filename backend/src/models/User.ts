@@ -19,6 +19,9 @@ export interface UserRecord {
   vehicleType?: string;
   vehicleCapacity?: number;
   operatingAreas?: string[];
+  resetCodeHash?: string;
+  resetCodeExpiresAt?: Date;
+  resetCodeAttempts?: number;
 }
 
 const userSchema = new Schema<UserRecord>({
@@ -36,7 +39,10 @@ const userSchema = new Schema<UserRecord>({
   farmName: { type: String, trim: true },
   vehicleType: { type: String, trim: true },
   vehicleCapacity: { type: Number, min: 0 },
-  operatingAreas: [{ type: String, trim: true }]
+  operatingAreas: [{ type: String, trim: true }],
+  resetCodeHash: { type: String, select: false },
+  resetCodeExpiresAt: { type: Date, select: false },
+  resetCodeAttempts: { type: Number, default: 0, select: false }
 }, { timestamps: true, versionKey: false });
 
 export const User = model<UserRecord>('User', userSchema);

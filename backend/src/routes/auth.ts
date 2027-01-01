@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -27,6 +28,22 @@ const registrationSchema = z.object({
 });
 
 const loginSchema = z.object({ login: z.string().trim().min(3), password: z.string().min(1).max(128) });
+const forgotPasswordSchema = z.object({
+  login: z.string().trim().min(3),
+  fullName: z.string().trim().min(2).max(120)
+});
+const resetPasswordSchema = z.object({
+  login: z.string().trim().min(3),
+  code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit recovery code'),
+  newPassword: z.string().min(4).max(128)
+});
+
+function buildLoginLookup(rawLogin: string) {
+  const loginValue = rawLogin.trim();
+  return loginValue.includes('@')
+    ? { email: loginValue.toLowerCase() }
+    : { phoneNumber: { $in: getPhoneLookupCandidates(loginValue) } };
+}
 
 function compactPhoneInput(raw: string) {
   return raw.trim().replace(/[\s\-()]/g, '');
@@ -76,14 +93,68 @@ authRouter.post('/register', async (req, res) => {
 
 authRouter.post('/login', async (req, res) => {
   const data = loginSchema.parse(req.body);
-  const loginValue = data.login.trim();
-  const lookup = loginValue.includes('@')
-    ? { email: loginValue.toLowerCase() }
-    : { phoneNumber: { $in: getPhoneLookupCandidates(loginValue) } };
-  const user = await User.findOne(lookup).select('+passwordHash');
+  const user = await User.findOne(buildLoginLookup(data.login)).select('+passwordHash');
   if (!user || !(await bcrypt.compare(data.password, user.passwordHash))) throw new HttpError(401, 'Phone, email, or password is incorrect');
   if (user.accountStatus === 'suspended') throw new HttpError(403, 'This account has been suspended');
   res.json({ token: createAccessToken(user), user: serializeUser(user) });
+});
+
+authRouter.post('/forgot-password', async (req, res) => {
+  const data = forgotPasswordSchema.parse(req.body);
+  const user = await User.findOne(buildLoginLookup(data.login));
+  if (!user || user.fullName.trim().toLowerCase() !== data.fullName.trim().toLowerCase()) {
+    throw new HttpError(404, 'No matching account found for that phone/email and full name');
+  }
+  if (user.accountStatus === 'suspended') throw new HttpError(403, 'This account has been suspended');
+
+  const code = String(crypto.randomInt(100000, 1000000));
+  user.resetCodeHash = await bcrypt.hash(code, 10);
+  user.resetCodeExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  user.resetCodeAttempts = 0;
+  await user.save();
+
+  res.json({
+    ok: true,
+    message: config.AUTO_VERIFY_ACCOUNTS
+      ? 'Recovery code generated. Enter it below within 15 minutes.'
+      : 'If your account details match, a recovery code has been issued. Contact an administrator if needed.',
+    ...(config.AUTO_VERIFY_ACCOUNTS ? { resetCode: code } : {})
+  });
+});
+
+authRouter.post('/reset-password', async (req, res) => {
+  const data = resetPasswordSchema.parse(req.body);
+  const user = await User.findOne(buildLoginLookup(data.login)).select('+resetCodeHash +resetCodeExpiresAt +resetCodeAttempts');
+  if (!user || !user.resetCodeHash || !user.resetCodeExpiresAt) {
+    throw new HttpError(400, 'Request a recovery code first');
+  }
+  if (user.resetCodeExpiresAt.getTime() < Date.now()) {
+    throw new HttpError(400, 'Recovery code expired. Request a new code');
+  }
+  if ((user.resetCodeAttempts ?? 0) >= 5) {
+    user.resetCodeHash = undefined;
+    user.resetCodeExpiresAt = undefined;
+    await user.save();
+    throw new HttpError(429, 'Too many wrong attempts. Request a new recovery code');
+  }
+
+  const valid = await bcrypt.compare(data.code, user.resetCodeHash);
+  if (!valid) {
+    user.resetCodeAttempts = (user.resetCodeAttempts ?? 0) + 1;
+    if (user.resetCodeAttempts >= 5) {
+      user.resetCodeHash = undefined;
+      user.resetCodeExpiresAt = undefined;
+    }
+    await user.save();
+    throw new HttpError(400, 'Invalid recovery code');
+  }
+
+  user.passwordHash = await bcrypt.hash(data.newPassword, 12);
+  user.resetCodeHash = undefined;
+  user.resetCodeExpiresAt = undefined;
+  user.resetCodeAttempts = 0;
+  await user.save();
+  res.json({ ok: true, message: 'Password updated. You can now sign in.' });
 });
 
 authRouter.get('/me', authenticate, async (req: AuthenticatedRequest, res) => {
