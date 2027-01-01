@@ -1,0 +1,373 @@
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AppScreen } from '@/components/AppScreen';
+import { AppText } from '@/components/AppText';
+import { FormField } from '@/components/FormField';
+import { Notice } from '@/components/Notice';
+import { PageTitle } from '@/components/PageTitle';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { ProductCard } from '@/components/ProductCard';
+import { RoleGuard } from '@/components/RoleGuard';
+import { SurfaceCard } from '@/components/SurfaceCard';
+import { useResource } from '@/hooks/useResource';
+import { useCart } from '@/state/CartContext';
+import { useSession } from '@/state/SessionContext';
+import type { ProductSummary } from '@/types/marketplace';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+const categories = ['All', 'Vegetables', 'Fruits', 'Grains', 'Legumes', 'Dairy', 'Coffee & Spices'];
+
+export default function BuyerHome() {
+  return (
+    <RoleGuard role="buyer">
+      <BuyerDashboard />
+    </RoleGuard>
+  );
+}
+
+function BuyerDashboard() {
+  const { user, signOut } = useSession();
+  const cart = useCart();
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+  const [category, setCategory] = useState('All');
+  const [region, setRegion] = useState('');
+  const [zone, setZone] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(text.trim()), 350);
+    return () => clearTimeout(timer);
+  }, [text]);
+
+  const params = new URLSearchParams();
+  if (query) params.set('q', query);
+  if (category !== 'All') params.set('category', category);
+  params.set('limit', '50');
+  if (region.trim()) params.set('region', region.trim());
+  if (zone.trim()) params.set('zone', zone.trim());
+  const { data, loading, error, reload } = useResource<{ items: ProductSummary[] }>(`/products?${params.toString()}`);
+
+  const marketParams = new URLSearchParams();
+  if (region.trim()) marketParams.set('region', region.trim());
+  if (zone.trim()) marketParams.set('zone', zone.trim());
+  const market = useResource<{
+    prices: Array<{ category: string; unit: string; averagePrice: number; lowestPrice: number; highestPrice: number; listingCount: number }>;
+    demand: Array<{ category: string; unit: string; orderCount: number; quantity: number; estimatedNext30Days: number }>;
+    note: string;
+  }>(`/market/insights?${marketParams.toString()}`);
+
+  const activeFilterCount = (region.trim() ? 1 : 0) + (zone.trim() ? 1 : 0);
+
+  return (
+    <AppScreen
+      headerTitle="Agri Connect"
+      rightAction={
+        <View style={styles.headerActions}>
+          <Pressable
+            onPress={() => router.push('/cart')}
+            accessibilityRole="button"
+            accessibilityLabel={`Cart with ${cart.count} items`}
+            style={styles.cartPill}
+          >
+            <Ionicons name="cart-outline" size={17} color={colors.white} />
+            <AppText variant="label" color={colors.white}>
+              {cart.count}
+            </AppText>
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+            style={styles.iconBtn}
+          >
+            <Ionicons name="notifications-outline" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Profile"
+            style={styles.iconBtn}
+          >
+            <Ionicons name="person-outline" size={20} color={colors.text} />
+          </Pressable>
+        </View>
+      }
+    >
+      <View style={styles.top}>
+        <AppText variant="caption" color={colors.muted}>
+          Welcome back, {user?.fullName}
+        </AppText>
+        <PageTitle
+          eyebrow="B2B Marketplace"
+          title="Fresh farm supply"
+          subtitle="Source bulk produce directly from cooperatives and commercial farms."
+        />
+      </View>
+
+      {user?.accountStatus !== 'verified' ? (
+        <Notice
+          tone="warning"
+          message="Your account is awaiting verification. You can browse now; checkout access may be limited."
+        />
+      ) : null}
+
+      <View style={styles.navStrip}>
+        <Pressable onPress={() => router.push('/orders')} style={styles.navChip}>
+          <Ionicons name="receipt-outline" size={16} color={colors.primary} />
+          <AppText variant="label" color={colors.primaryDark}>My orders</AppText>
+        </Pressable>
+        <Pressable onPress={() => router.push('/messages')} style={styles.navChip}>
+          <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
+          <AppText variant="label" color={colors.primaryDark}>Messages</AppText>
+        </Pressable>
+        <Pressable onPress={() => router.push('/cart')} style={styles.navChip}>
+          <Ionicons name="cart-outline" size={16} color={colors.primary} />
+          <AppText variant="label" color={colors.primaryDark}>Cart ({cart.count})</AppText>
+        </Pressable>
+        <Pressable onPress={() => router.push('/profile')} style={styles.navChip}>
+          <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
+          <AppText variant="label" color={colors.primaryDark}>Profile</AppText>
+        </Pressable>
+      </View>
+
+      <View style={styles.searchRow}>
+        <View style={styles.searchBox}>
+          <Ionicons name="search-outline" size={19} color={colors.muted} />
+          <TextInput
+            value={text}
+            onChangeText={setText}
+            placeholder="Search tomatoes, teff, coffee…"
+            placeholderTextColor={colors.muted}
+            style={styles.searchInput}
+            accessibilityLabel="Search products"
+            returnKeyType="search"
+          />
+          {text ? (
+            <Pressable onPress={() => setText('')} accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={18} color={colors.muted} />
+            </Pressable>
+          ) : null}
+        </View>
+        <Pressable
+          onPress={() => setShowFilters(value => !value)}
+          style={[styles.filterBtn, (showFilters || activeFilterCount > 0) && styles.filterBtnActive]}
+          accessibilityRole="button"
+          accessibilityLabel="Toggle location filters"
+        >
+          <Ionicons
+            name="options-outline"
+            size={18}
+            color={showFilters || activeFilterCount > 0 ? colors.white : colors.primaryDark}
+          />
+          {activeFilterCount > 0 ? (
+            <AppText variant="micro" color={colors.white}>
+              {activeFilterCount}
+            </AppText>
+          ) : null}
+        </Pressable>
+      </View>
+
+      {showFilters ? (
+        <SurfaceCard style={styles.filterCard}>
+          <View style={styles.filterHeader}>
+            <AppText variant="label">Filter by location</AppText>
+            {activeFilterCount > 0 ? (
+              <Pressable
+                onPress={() => {
+                  setRegion('');
+                  setZone('');
+                }}
+              >
+                <AppText variant="caption" color={colors.primary}>
+                  Clear filters
+                </AppText>
+              </Pressable>
+            ) : user?.region ? (
+              <Pressable
+                onPress={() => {
+                  setRegion(user.region ?? '');
+                  setZone(user.zone ?? '');
+                }}
+              >
+                <AppText variant="caption" color={colors.primary}>
+                  Use my area ({user.region})
+                </AppText>
+              </Pressable>
+            ) : null}
+          </View>
+          <View style={styles.filterFields}>
+            <View style={styles.filterHalf}>
+              <FormField label="Region" value={region} onChangeText={setRegion} placeholder="Any region" />
+            </View>
+            <View style={styles.filterHalf}>
+              <FormField label="Zone" value={zone} onChangeText={setZone} placeholder="Any zone" />
+            </View>
+          </View>
+        </SurfaceCard>
+      ) : null}
+
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.categories}>
+        {categories.map(item => {
+          const selected = item === category;
+          return (
+            <Pressable
+              key={item}
+              onPress={() => setCategory(item)}
+              style={[styles.category, selected && styles.categorySelected]}
+              accessibilityRole="button"
+            >
+              <AppText variant="label" color={selected ? colors.white : colors.primaryDark}>
+                {item}
+              </AppText>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <PageTitle
+        title="Local market snapshot"
+        subtitle="Price ranges across active listings and fulfilled orders."
+      />
+      {market.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {market.error ? <Notice message={market.error} /> : null}
+      {market.data?.prices.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.marketStrip}>
+          {market.data.prices.map(row => (
+            <SurfaceCard key={`${row.category}-${row.unit}`} style={styles.marketCard}>
+              <AppText variant="label" color={colors.primaryDark}>
+                {row.category} · {row.unit}
+              </AppText>
+              <AppText variant="title" color={colors.text}>
+                {row.averagePrice.toLocaleString()} ETB avg
+              </AppText>
+              <AppText variant="caption" color={colors.muted}>
+                Range {row.lowestPrice.toLocaleString()}–{row.highestPrice.toLocaleString()} · {row.listingCount} listings
+              </AppText>
+            </SurfaceCard>
+          ))}
+        </ScrollView>
+      ) : null}
+      {market.data?.demand.length ? (
+        <AppText variant="caption" color={colors.muted}>
+          30-day platform demand estimate:{' '}
+          {market.data.demand
+            .slice(0, 3)
+            .map(row => `${row.category} ≈${row.estimatedNext30Days} ${row.unit || 'units'} (${row.orderCount} orders)`)
+            .join(' · ')}
+        </AppText>
+      ) : null}
+      {market.data?.note ? <Notice message={market.data.note} /> : null}
+      {!market.loading && !market.error && market.data && !market.data.prices.length ? (
+        <Notice message="There are not enough active listings in this area to compare prices yet." />
+      ) : null}
+
+      <PageTitle
+        title="Available produce"
+        subtitle={data?.items.length ? `${data.items.length} listing${data.items.length === 1 ? '' : 's'} found` : undefined}
+        right={
+          <Pressable onPress={reload} style={styles.refreshBtn}>
+            <Ionicons name="refresh-outline" size={16} color={colors.primary} />
+            <AppText variant="caption" color={colors.primary}>
+              Refresh
+            </AppText>
+          </Pressable>
+        }
+      />
+      {loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {error ? <Notice tone="error" message={error} /> : null}
+      {!loading && !error && !data?.items.length ? (
+        <Notice message="No listings match this search yet. Try another category or clear your region filter." />
+      ) : null}
+      <View style={styles.productList}>
+        {data?.items.map(product => (
+          <ProductCard key={product._id} product={product} onPress={() => router.push(`/product/${product._id}`)} />
+        ))}
+      </View>
+
+      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  cartPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm + 4,
+    height: 36
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  top: { gap: 2 },
+  navStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs + 2 },
+  navChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8
+  },
+  searchRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'center' },
+  searchBox: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1.2,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md
+  },
+  searchInput: { flex: 1, color: colors.text, fontSize: 15, paddingVertical: 10 },
+  filterBtn: {
+    minWidth: 48,
+    height: 48,
+    paddingHorizontal: spacing.sm + 4,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1.2,
+    borderColor: colors.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4
+  },
+  filterBtnActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterCard: { padding: spacing.md, gap: spacing.sm },
+  filterHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  filterFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
+  filterHalf: { flex: 1, minWidth: 140 },
+  categories: { gap: spacing.xs + 2, paddingVertical: 2 },
+  category: {
+    borderRadius: radius.pill,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8
+  },
+  categorySelected: { borderColor: colors.primary, backgroundColor: colors.primary },
+  marketStrip: { gap: spacing.sm, paddingVertical: 2 },
+  marketCard: { minWidth: 210, padding: spacing.md, gap: 4 },
+  refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 },
+  productList: { gap: spacing.md }
+});

@@ -1,0 +1,40 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Agri Connect: Seed administrator",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "api:seed-admin"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Agri Connect: Seed demo data",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "api:seed-demo"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Agri Connect: Start API",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "api:dev"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Agri Connect: Start Expo Mobile",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "start"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Agri Connect: Start Android",
+      "type": "process",
+      "command": "npm",
+      "args": ["run", "android"],
+      "problemMatcher": []
+    }
+  ]
+}

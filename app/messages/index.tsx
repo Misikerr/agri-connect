@@ -1,0 +1,74 @@
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AppScreen } from '@/components/AppScreen';
+import { AppText } from '@/components/AppText';
+import { Notice } from '@/components/Notice';
+import { PageTitle } from '@/components/PageTitle';
+import { StatusBadge } from '@/components/StatusBadge';
+import { SurfaceCard } from '@/components/SurfaceCard';
+import { useResource } from '@/hooks/useResource';
+import { useSession } from '@/state/SessionContext';
+import type { OrderSummary } from '@/types/marketplace';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+export default function MessageThreadsPage() {
+  const { user } = useSession();
+  const { data, loading, error } = useResource<{ items: OrderSummary[] }>('/orders');
+
+  return (
+    <AppScreen headerTitle="Messages" showBack>
+      <PageTitle
+        eyebrow="Communication"
+        title="Order conversations"
+        subtitle="Messages stay attached to an order for clear trading history."
+      />
+      {error ? <Notice tone="error" message={error} /> : null}
+      {loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {!loading && !error && !data?.items.length ? (
+        <Notice message="No order conversations yet. Once an order is placed, you can message here." />
+      ) : null}
+      {data?.items.map(order => (
+        <Pressable key={order._id} onPress={() => router.push(`/messages/${order._id}`)}>
+          <SurfaceCard style={styles.card}>
+            <View style={styles.row}>
+              <View style={styles.avatar}>
+                <Ionicons name="chatbubbles-outline" size={20} color={colors.primary} />
+              </View>
+              <View style={styles.meta}>
+                <View style={styles.topRow}>
+                  <AppText variant="title" numberOfLines={1} style={styles.title}>
+                    {order.productName}
+                  </AppText>
+                  <StatusBadge status={order.status} />
+                </View>
+                <AppText variant="caption" color={colors.muted}>
+                  {user?.role === 'buyer'
+                    ? `Farmer: ${order.farmer?.farmName || order.farmer?.fullName}`
+                    : `Buyer: ${order.buyer?.fullName}`}
+                </AppText>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+            </View>
+          </SurfaceCard>
+        </Pressable>
+      ))}
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { padding: spacing.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  meta: { flex: 1, gap: 4 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  title: { flex: 1 }
+});

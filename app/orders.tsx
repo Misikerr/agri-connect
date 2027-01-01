@@ -1,0 +1,474 @@
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AppScreen } from '@/components/AppScreen';
+import { AppText } from '@/components/AppText';
+import { FormField } from '@/components/FormField';
+import { Notice } from '@/components/Notice';
+import { PageTitle } from '@/components/PageTitle';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { RoleGuard } from '@/components/RoleGuard';
+import { StatusBadge } from '@/components/StatusBadge';
+import { SurfaceCard } from '@/components/SurfaceCard';
+import { useResource } from '@/hooks/useResource';
+import { authenticatedRequest } from '@/services/api';
+import { useSession } from '@/state/SessionContext';
+import { confirmAction } from '@/utils/confirm';
+import { callPhoneNumber } from '@/utils/phone';
+import type { OrderSummary } from '@/types/marketplace';
+import type { UserRole } from '@/types/account';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+const orderRoles: UserRole[] = ['buyer', 'farmer', 'transporter', 'admin'];
+type FilterTab = 'all' | 'active' | 'completed' | 'closed';
+
+export default function OrdersScreen() {
+  return (
+    <RoleGuard role={orderRoles}>
+      <OrdersList />
+    </RoleGuard>
+  );
+}
+
+function OrdersList() {
+  const { data, loading, error, reload } = useResource<{ items: OrderSummary[] }>('/orders');
+  const [filter, setFilter] = useState<FilterTab>('all');
+
+  const items = (data?.items ?? []).filter(order => {
+    if (filter === 'active') return ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'disputed'].includes(order.status);
+    if (filter === 'completed') return order.status === 'completed';
+    if (filter === 'closed') return ['cancelled', 'rejected'].includes(order.status);
+    return true;
+  });
+
+  return (
+    <AppScreen
+      headerTitle="Orders"
+      showBack
+      rightAction={
+        <Pressable onPress={reload} style={styles.refreshIcon} accessibilityLabel="Refresh orders">
+          <Ionicons name="refresh-outline" size={20} color={colors.text} />
+        </Pressable>
+      }
+    >
+      <PageTitle
+        eyebrow="Marketplace"
+        title="Order tracking"
+        subtitle="Follow requests, payments, and fulfillment in one place."
+      />
+
+      <View style={styles.filterTabs}>
+        {(['all', 'active', 'completed', 'closed'] as const).map(tab => (
+          <Pressable
+            key={tab}
+            onPress={() => setFilter(tab)}
+            style={[styles.filterTab, filter === tab && styles.filterTabActive]}
+          >
+            <AppText variant="caption" color={filter === tab ? colors.white : colors.textSecondary} style={styles.filterLabel}>
+              {tab.toUpperCase()}
+            </AppText>
+          </Pressable>
+        ))}
+      </View>
+
+      {loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {error ? <Notice tone="error" message={error} /> : null}
+      {!loading && !error && !items.length ? (
+        <Notice message="No orders match this view yet. New requests will appear here." />
+      ) : null}
+
+      {items.map(order => (
+        <OrderCard key={order._id} order={order} onChanged={reload} />
+      ))}
+
+      <PrimaryButton label="Refresh orders" variant="outline" icon="refresh-outline" onPress={reload} />
+    </AppScreen>
+  );
+}
+
+function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () => void }) {
+  const { user } = useSession();
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('manual_transfer');
+  const [proofUrl, setProofUrl] = useState('');
+  const [showDispute, setShowDispute] = useState(false);
+  const [disputeReason, setDisputeReason] = useState('');
+  const [rating, setRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+
+  const participant = user?.role === 'buyer' || user?.role === 'farmer';
+  const active = ['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status);
+
+  async function act(path: string, method = 'POST', body?: unknown) {
+    setBusy(true);
+    setFeedback('');
+    try {
+      await authenticatedRequest(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+      setFeedback('Order updated.');
+      onChanged();
+    } catch (reason) {
+      setFeedback(reason instanceof Error ? reason.message : 'The request could not be completed');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SurfaceCard style={styles.card}>
+      <View style={styles.cardTop}>
+        <View style={styles.titleCol}>
+          <AppText variant="title">{order.productName}</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            {order.quantity} {order.unit} × {order.unitPrice.toLocaleString()} ETB
+          </AppText>
+        </View>
+        <StatusBadge status={order.status} />
+      </View>
+
+      <View style={styles.summaryGrid}>
+        <View style={styles.summaryCell}>
+          <AppText variant="micro" color={colors.muted}>TOTAL</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{order.subtotal.toLocaleString()} ETB</AppText>
+        </View>
+        <View style={styles.summaryCell}>
+          <AppText variant="micro" color={colors.muted}>PAYMENT</AppText>
+          <AppText variant="label" style={styles.cap}>{order.paymentStatus}</AppText>
+        </View>
+        {user?.role === 'farmer' ? (
+          <View style={styles.summaryCell}>
+            <AppText variant="micro" color={colors.muted}>YOUR SHARE</AppText>
+            <AppText variant="label" color={colors.primary}>{order.farmerEarnings.toLocaleString()} ETB</AppText>
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.infoRows}>
+        <View style={styles.infoLine}>
+          <Ionicons name="location-outline" size={15} color={colors.muted} />
+          <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
+            {order.deliveryAddress}, {order.deliveryZone ? `${order.deliveryZone}, ` : ''}{order.deliveryRegion}
+          </AppText>
+        </View>
+        {order.delivery ? (
+          <View style={styles.infoLine}>
+            <Ionicons name="car-outline" size={15} color={colors.muted} />
+            <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
+              Transport: {order.delivery.status.replaceAll('_', ' ')}
+              {order.delivery.transporter ? ` · ${order.delivery.transporter.fullName}` : ''}
+            </AppText>
+          </View>
+        ) : null}
+        {user?.role === 'farmer' ? (
+          <View style={styles.infoLine}>
+            <Ionicons name="person-outline" size={15} color={colors.muted} />
+            <AppText variant="caption" color={colors.textSecondary}>
+              Buyer: {order.buyer?.fullName} · {order.buyer?.phoneNumber}
+            </AppText>
+          </View>
+        ) : null}
+        {user?.role === 'buyer' ? (
+          <View style={styles.infoLine}>
+            <Ionicons name="leaf-outline" size={15} color={colors.muted} />
+            <AppText variant="caption" color={colors.textSecondary}>
+              Farmer: {order.farmer?.farmName || order.farmer?.fullName} · {order.farmer?.phoneNumber}
+            </AppText>
+          </View>
+        ) : null}
+      </View>
+
+      {participant ? (
+        <View style={styles.btnRow}>
+          <PrimaryButton
+            label="Messages"
+            icon="chatbubble-outline"
+            variant="secondary"
+            size="sm"
+            style={styles.flexBtn}
+            onPress={() => router.push(`/messages/${order._id}`)}
+          />
+          <PrimaryButton
+            label={user?.role === 'farmer' ? 'Call buyer' : 'Call farm'}
+            icon="call-outline"
+            variant="outline"
+            size="sm"
+            style={styles.flexBtn}
+            onPress={() =>
+              void callPhoneNumber(
+                user?.role === 'farmer' ? order.buyer?.phoneNumber : order.farmer?.phoneNumber,
+                user?.role === 'farmer' ? 'buyer' : 'farmer'
+              )
+            }
+          />
+        </View>
+      ) : null}
+
+      {feedback ? <Notice message={feedback} tone={feedback === 'Order updated.' ? 'success' : 'error'} /> : null}
+
+      {user?.role === 'farmer' && order.status === 'requested' ? (
+        <View style={styles.btnRow}>
+          <PrimaryButton
+            label="Accept order"
+            icon="checkmark-outline"
+            size="sm"
+            style={styles.flexBtn}
+            disabled={busy}
+            onPress={() => void act(`/orders/${order._id}/decision`, 'PATCH', { decision: 'accept' })}
+          />
+          <PrimaryButton
+            label="Reject"
+            variant="danger"
+            size="sm"
+            disabled={busy}
+            onPress={() =>
+              confirmAction(
+                'Reject this order?',
+                'The buyer will be notified that you cannot fulfill this request.',
+                'Reject',
+                () => {
+                  void act(`/orders/${order._id}/decision`, 'PATCH', { decision: 'reject' });
+                }
+              )
+            }
+          />
+        </View>
+      ) : null}
+
+      {user?.role === 'farmer' && (order.status === 'accepted' || order.status === 'processing') ? (
+        <PrimaryButton
+          label="Mark ready for pickup"
+          icon="cube-outline"
+          disabled={busy}
+          onPress={() => void act(`/orders/${order._id}/status`, 'PATCH', { status: 'ready_for_pickup' })}
+        />
+      ) : null}
+
+      {user?.role === 'buyer' && order.status === 'requested' ? (
+        <PrimaryButton
+          label="Cancel request"
+          variant="outline"
+          size="sm"
+          disabled={busy}
+          onPress={() =>
+            confirmAction(
+              'Cancel this request?',
+              'The farmer will be notified that you no longer need this order.',
+              'Cancel order',
+              () => {
+                void act(`/orders/${order._id}/cancel`);
+              }
+            )
+          }
+        />
+      ) : null}
+
+      {user?.role === 'buyer' && order.status === 'delivered' ? (
+        <View style={styles.sectionBox}>
+          {order.paymentStatus !== 'verified' ? (
+            <Notice
+              tone="info"
+              message="Payment must be verified before you can complete this order. Submit payment below, then confirm delivery after admin review."
+            />
+          ) : null}
+          <PrimaryButton
+            label="Confirm delivery received"
+            icon="checkmark-done-outline"
+            disabled={busy || order.paymentStatus !== 'verified'}
+            onPress={() => void act(`/orders/${order._id}/confirm-delivery`)}
+          />
+        </View>
+      ) : null}
+
+      {user?.role === 'buyer' && active && order.paymentStatus === 'unpaid' ? (
+        <View style={styles.sectionBox}>
+          <AppText variant="label">Submit payment record</AppText>
+          <View style={styles.paymentTabs}>
+            <Pressable
+              disabled={order.status !== 'delivered'}
+              onPress={() => setPaymentMethod('cash_on_delivery')}
+              style={[
+                styles.payOption,
+                paymentMethod === 'cash_on_delivery' && order.status === 'delivered' && styles.payOptionActive,
+                order.status !== 'delivered' && styles.payOptionDisabled
+              ]}
+            >
+              <AppText
+                variant="caption"
+                color={
+                  order.status === 'delivered' && paymentMethod === 'cash_on_delivery'
+                    ? colors.white
+                    : colors.textSecondary
+                }
+              >
+                Cash on delivery{order.status !== 'delivered' ? ' (after delivery)' : ''}
+              </AppText>
+            </Pressable>
+            <Pressable
+              onPress={() => setPaymentMethod('manual_transfer')}
+              style={[styles.payOption, paymentMethod === 'manual_transfer' && styles.payOptionActive]}
+            >
+              <AppText
+                variant="caption"
+                color={paymentMethod === 'manual_transfer' ? colors.white : colors.textSecondary}
+              >
+                Manual transfer
+              </AppText>
+            </Pressable>
+          </View>
+          {paymentMethod === 'manual_transfer' ? (
+            <FormField
+              label="Payment receipt URL"
+              value={proofUrl}
+              onChangeText={setProofUrl}
+              autoCapitalize="none"
+              keyboardType="url"
+              placeholder="https://…"
+            />
+          ) : null}
+          <PrimaryButton
+            label="Submit payment record"
+            size="sm"
+            disabled={
+              busy ||
+              (paymentMethod === 'manual_transfer' && !proofUrl) ||
+              (paymentMethod === 'cash_on_delivery' && order.status !== 'delivered')
+            }
+            onPress={() =>
+              void act(`/payments/orders/${order._id}`, 'POST', {
+                method: paymentMethod,
+                ...(proofUrl ? { proofUrl } : {})
+              })
+            }
+          />
+          <AppText variant="caption" color={colors.muted}>
+            Payment records stay unverified until an administrator confirms settlement.
+          </AppText>
+        </View>
+      ) : null}
+
+      {user?.role === 'buyer' && order.status === 'completed' && !order.reviewed ? (
+        <View style={styles.sectionBox}>
+          <AppText variant="label">Rate this order</AppText>
+          <View style={styles.stars}>
+            {[1, 2, 3, 4, 5].map(value => (
+              <Pressable key={value} onPress={() => setRating(value)} style={styles.starBtn}>
+                <Ionicons name={value <= rating ? 'star' : 'star-outline'} size={24} color={colors.accent} />
+              </Pressable>
+            ))}
+          </View>
+          <FormField label="Comment (optional)" value={reviewComment} onChangeText={setReviewComment} multiline />
+          <PrimaryButton
+            label="Submit review"
+            size="sm"
+            disabled={busy}
+            onPress={() =>
+              void act('/reviews', 'POST', {
+                orderId: order._id,
+                rating,
+                ...(reviewComment.trim() ? { comment: reviewComment.trim() } : {})
+              })
+            }
+          />
+        </View>
+      ) : null}
+
+      {user?.role === 'buyer' && order.reviewed ? (
+        <AppText variant="caption" color={colors.primary}>
+          ✓ Review submitted. Thank you for sharing your experience.
+        </AppText>
+      ) : null}
+
+      {participant && active ? (
+        <View style={styles.disputeWrap}>
+          <Pressable onPress={() => setShowDispute(value => !value)} style={styles.disputeToggle}>
+            <Ionicons name="flag-outline" size={14} color={colors.muted} />
+            <AppText variant="caption" color={colors.muted}>
+              {showDispute ? 'Hide dispute form' : 'Need help? Open a dispute'}
+            </AppText>
+          </Pressable>
+          {showDispute ? (
+            <View style={styles.sectionBox}>
+              <FormField
+                label="Dispute reason (min 10 characters)"
+                value={disputeReason}
+                onChangeText={setDisputeReason}
+                multiline
+              />
+              <PrimaryButton
+                label="Open a dispute"
+                variant="danger"
+                size="sm"
+                disabled={busy || disputeReason.trim().length < 10}
+                onPress={() => void act(`/orders/${order._id}/dispute`, 'POST', { reason: disputeReason })}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </SurfaceCard>
+  );
+}
+
+const styles = StyleSheet.create({
+  refreshIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  filterTabs: { flexDirection: 'row', gap: spacing.xs },
+  filterTab: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.border
+  },
+  filterTabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  filterLabel: { fontWeight: '700', fontSize: 11 },
+  card: { padding: spacing.md + 2, gap: spacing.sm + 2 },
+  cardTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
+  titleCol: { flex: 1, gap: 2 },
+  summaryGrid: {
+    flexDirection: 'row',
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    padding: spacing.sm + 2,
+    gap: spacing.md
+  },
+  summaryCell: { flex: 1, gap: 2 },
+  cap: { textTransform: 'capitalize' },
+  infoRows: { gap: 4 },
+  infoLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  infoText: { flex: 1 },
+  btnRow: { flexDirection: 'row', gap: spacing.sm },
+  flexBtn: { flex: 1 },
+  sectionBox: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.sm
+  },
+  paymentTabs: { flexDirection: 'row', gap: spacing.xs },
+  payOption: {
+    flex: 1,
+    paddingVertical: 9,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.white,
+    alignItems: 'center'
+  },
+  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  payOptionDisabled: { opacity: 0.5 },
+  stars: { flexDirection: 'row', gap: spacing.xs },
+  starBtn: { padding: 4 },
+  disputeWrap: { gap: spacing.xs },
+  disputeToggle: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 }
+});

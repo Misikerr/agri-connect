@@ -1,0 +1,381 @@
+import { useState } from 'react';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AppScreen } from '@/components/AppScreen';
+import { AppText } from '@/components/AppText';
+import { Notice } from '@/components/Notice';
+import { PageTitle } from '@/components/PageTitle';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { RoleGuard } from '@/components/RoleGuard';
+import { StatusBadge } from '@/components/StatusBadge';
+import { SurfaceCard } from '@/components/SurfaceCard';
+import { useResource } from '@/hooks/useResource';
+import { useSession } from '@/state/SessionContext';
+import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
+import { confirmAction } from '@/utils/confirm';
+import type { OrderSummary, ProductSummary } from '@/types/marketplace';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+export default function FarmerHome() {
+  return (
+    <RoleGuard role="farmer">
+      <FarmerDashboard />
+    </RoleGuard>
+  );
+}
+
+const productStatusPalette = {
+  active: { bg: colors.successSoft, fg: colors.primaryDark, label: 'Active' },
+  pending: { bg: colors.accentSoft, fg: '#7D5100', label: 'In review' },
+  rejected: { bg: colors.dangerSoft, fg: colors.danger, label: 'Rejected' },
+  draft: { bg: colors.surfaceMuted, fg: colors.muted, label: 'Archived' }
+} as const;
+
+function FarmerDashboard() {
+  const { user, signOut } = useSession();
+  const [actionError, setActionError] = useState('');
+  const products = useResource<{ items: ProductSummary[] }>('/products/mine');
+  const orders = useResource<{ items: OrderSummary[] }>('/orders');
+  const market = useResource<{
+    prices: Array<{ category: string; unit: string; averagePrice: number; listingCount: number }>;
+  }>(
+    `/market/insights${
+      user?.region
+        ? `?region=${encodeURIComponent(user.region)}${user.zone ? `&zone=${encodeURIComponent(user.zone)}` : ''}`
+        : ''
+    }`
+  );
+
+  const pendingOrders = orders.data?.items.filter(order => order.status === 'requested').length ?? 0;
+  const listed = products.data?.items.filter(product => product.status === 'active').length ?? 0;
+  const completedOrders = orders.data?.items.filter(order => order.status === 'completed') ?? [];
+  const farmerEarnings = completedOrders.reduce((total, order) => total + order.farmerEarnings, 0);
+
+  return (
+    <AppScreen
+      headerTitle="Agri Connect"
+      rightAction={
+        <View style={styles.headerIcons}>
+          <Pressable
+            onPress={() => router.push('/notifications')}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+            style={styles.iconBtn}
+          >
+            <Ionicons name="notifications-outline" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/profile')}
+            accessibilityRole="button"
+            accessibilityLabel="Profile"
+            style={styles.iconBtn}
+          >
+            <Ionicons name="person-outline" size={20} color={colors.text} />
+          </Pressable>
+        </View>
+      }
+    >
+      <View style={styles.heroRow}>
+        <View style={styles.heroText}>
+          <AppText variant="caption" color={colors.muted}>
+            Farmer workspace
+          </AppText>
+          <AppText variant="heading">Hello, {user?.fullName}</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            {user?.farmName || 'Your farm marketplace'}{user?.region ? ` · ${user.region}` : ''}
+          </AppText>
+        </View>
+        <View style={[styles.verifyPill, user?.accountStatus === 'verified' ? styles.verifiedPill : styles.pendingPill]}>
+          <Ionicons
+            name={user?.accountStatus === 'verified' ? 'shield-checkmark' : 'time-outline'}
+            size={14}
+            color={user?.accountStatus === 'verified' ? colors.primaryDark : '#7D5100'}
+          />
+          <AppText
+            variant="micro"
+            color={user?.accountStatus === 'verified' ? colors.primaryDark : '#7D5100'}
+          >
+            {user?.accountStatus === 'verified' ? 'VERIFIED' : 'PENDING'}
+          </AppText>
+        </View>
+      </View>
+
+      {user?.accountStatus !== 'verified' ? (
+        <Notice
+          tone="warning"
+          message="Your profile is pending administrator verification. Product publishing is locked until verification is complete."
+        />
+      ) : null}
+      {actionError ? <Notice tone="error" message={actionError} /> : null}
+
+      <View style={styles.kpiRow}>
+        <SurfaceCard style={styles.kpiCard}>
+          <View style={[styles.kpiIcon, { backgroundColor: colors.successSoft }]}>
+            <Ionicons name="leaf-outline" size={18} color={colors.primary} />
+          </View>
+          <AppText variant="heading">{listed}</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            Active listings
+          </AppText>
+        </SurfaceCard>
+        <SurfaceCard style={styles.kpiCard}>
+          <View style={[styles.kpiIcon, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="receipt-outline" size={18} color={colors.accent} />
+          </View>
+          <AppText variant="heading">{pendingOrders}</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            New orders
+          </AppText>
+        </SurfaceCard>
+      </View>
+
+      <SurfaceCard variant="tinted" style={styles.earningsCard}>
+        <View style={styles.earningsTop}>
+          <View>
+            <AppText variant="caption" color={colors.primaryDark}>
+              Completed sales · estimated farmer share
+            </AppText>
+            <AppText variant="display" color={colors.primaryDark}>
+              {farmerEarnings.toLocaleString()} ETB
+            </AppText>
+          </View>
+          <View style={styles.earningsBadge}>
+            <Ionicons name="trending-up" size={22} color={colors.primary} />
+          </View>
+        </View>
+        <AppText variant="caption" color={colors.textSecondary}>
+          {completedOrders.length} completed orders · before any delivery costs
+        </AppText>
+      </SurfaceCard>
+
+      <View style={styles.actionStack}>
+        <PrimaryButton
+          label="Add new product"
+          icon="add-circle-outline"
+          onPress={() => router.push('/farmer-new-product')}
+        />
+        <View style={styles.quickGrid}>
+          <Pressable onPress={() => router.push('/orders')} style={styles.quickTile}>
+            <Ionicons name="bag-handle-outline" size={20} color={colors.primary} />
+            <AppText variant="label" color={colors.text}>Orders</AppText>
+          </Pressable>
+          <Pressable onPress={() => router.push('/messages')} style={styles.quickTile}>
+            <Ionicons name="chatbubble-ellipses-outline" size={20} color={colors.primary} />
+            <AppText variant="label" color={colors.text}>Messages</AppText>
+          </Pressable>
+          <Pressable onPress={() => router.push('/notifications')} style={styles.quickTile}>
+            <Ionicons name="notifications-outline" size={20} color={colors.primary} />
+            <AppText variant="label" color={colors.text}>Alerts</AppText>
+          </Pressable>
+          <Pressable onPress={() => router.push('/profile')} style={styles.quickTile}>
+            <Ionicons name="shield-checkmark-outline" size={20} color={colors.primary} />
+            <AppText variant="label" color={colors.text}>Profile</AppText>
+          </Pressable>
+        </View>
+      </View>
+
+      <PageTitle
+        eyebrow="Inventory"
+        title="My products"
+        subtitle="Manage your produce pricing, stock, and listing photos."
+      />
+      {market.error ? <Notice message={market.error} /> : null}
+      {products.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {products.error ? <Notice tone="error" message={products.error} /> : null}
+      {!products.loading && !products.error && !products.data?.items.length ? (
+        <Notice message="You haven’t created a product listing yet. Tap Add new product to start selling." />
+      ) : null}
+
+      {products.data?.items.map(product => {
+        const thumbUri = resolveMediaUrl(product.imageUrls?.[0]);
+        const statusInfo = productStatusPalette[product.status ?? 'pending'];
+        const benchmark = market.data?.prices.find(
+          row =>
+            row.category.toLowerCase() === product.category.toLowerCase() &&
+            row.unit.toLowerCase() === product.unit.toLowerCase()
+        );
+
+        return (
+          <SurfaceCard key={product._id} style={styles.productCard}>
+            <View style={styles.productTop}>
+              {thumbUri ? (
+                <Image source={{ uri: thumbUri }} style={styles.productThumb} resizeMode="cover" />
+              ) : (
+                <View style={[styles.productThumb, styles.productThumbPlaceholder]}>
+                  <Ionicons name="image-outline" size={24} color={colors.primary} />
+                </View>
+              )}
+              <View style={styles.productInfo}>
+                <View style={styles.productTitleRow}>
+                  <AppText variant="title" numberOfLines={1} style={styles.productTitle}>
+                    {product.name}
+                  </AppText>
+                  <View style={[styles.statusChip, { backgroundColor: statusInfo.bg }]}>
+                    <AppText variant="micro" color={statusInfo.fg}>
+                      {statusInfo.label.toUpperCase()}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText variant="label" color={colors.primary}>
+                  {product.pricePerUnit.toLocaleString()} ETB / {product.unit}
+                </AppText>
+                <AppText variant="caption" color={colors.muted}>
+                  Stock: {product.quantityAvailable.toLocaleString()} {product.unit} · {product.category}
+                </AppText>
+              </View>
+            </View>
+
+            {product.quantityAvailable === 0 ? (
+              <Notice tone="warning" message="Out of stock. Buyers won’t see this listing until you restock it." />
+            ) : null}
+
+            {benchmark ? (
+              <View style={styles.benchmarkPill}>
+                <Ionicons name="analytics-outline" size={14} color={colors.info} />
+                <AppText variant="caption" color={colors.info}>
+                  Local average: {benchmark.averagePrice.toLocaleString()} ETB / {product.unit} ({benchmark.listingCount} listings)
+                </AppText>
+              </View>
+            ) : null}
+
+            <View style={styles.productActions}>
+              <PrimaryButton
+                label="Edit listing"
+                icon="create-outline"
+                variant="secondary"
+                size="sm"
+                style={styles.flexBtn}
+                onPress={() => router.push(`/farmer-new-product?id=${product._id}`)}
+              />
+              {product.status !== 'draft' ? (
+                <PrimaryButton
+                  label="Archive"
+                  icon="archive-outline"
+                  variant="outline"
+                  size="sm"
+                  onPress={() =>
+                    confirmAction(
+                      'Archive this listing?',
+                      'Buyers will no longer see it in the marketplace.',
+                      'Archive',
+                      () => {
+                        void authenticatedRequest(`/products/${product._id}`, { method: 'DELETE' })
+                          .then(() => products.reload())
+                          .catch(reason =>
+                            setActionError(reason instanceof Error ? reason.message : 'Listing could not be archived')
+                          );
+                      }
+                    )
+                  }
+                />
+              ) : null}
+            </View>
+          </SurfaceCard>
+        );
+      })}
+
+      <PageTitle title="Recent orders" subtitle="Latest buyer requests for your produce." />
+      {orders.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {orders.error ? <Notice tone="error" message={orders.error} /> : null}
+      {!orders.loading && !orders.error && !orders.data?.items.length ? (
+        <Notice message="No buyer orders yet. Once buyers request your produce, they will show up here." />
+      ) : null}
+      {orders.data?.items.slice(0, 3).map(order => (
+        <Pressable key={order._id} onPress={() => router.push('/orders')}>
+          <SurfaceCard style={styles.orderRowCard}>
+            <View style={styles.orderRowTop}>
+              <AppText variant="label" style={styles.productTitle}>
+                {order.productName}
+              </AppText>
+              <StatusBadge status={order.status} />
+            </View>
+            <AppText variant="caption" color={colors.muted}>
+              {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} ETB
+            </AppText>
+          </SurfaceCard>
+        </Pressable>
+      ))}
+
+      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerIcons: { flexDirection: 'row', gap: spacing.xs },
+  iconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  heroRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
+  heroText: { flex: 1, gap: 2 },
+  verifyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 5
+  },
+  verifiedPill: { backgroundColor: colors.successSoft },
+  pendingPill: { backgroundColor: colors.accentSoft },
+  kpiRow: { flexDirection: 'row', gap: spacing.md },
+  kpiCard: { flex: 1, gap: spacing.xs, padding: spacing.md },
+  kpiIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2
+  },
+  earningsCard: { padding: spacing.lg, gap: spacing.xs },
+  earningsTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  earningsBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  actionStack: { gap: spacing.sm },
+  quickGrid: { flexDirection: 'row', gap: spacing.sm },
+  quickTile: {
+    flex: 1,
+    backgroundColor: colors.surfaceCard,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6
+  },
+  productCard: { padding: spacing.md, gap: spacing.sm },
+  productTop: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
+  productThumb: { width: 74, height: 74, borderRadius: radius.md, backgroundColor: colors.surface },
+  productThumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  productInfo: { flex: 1, gap: 3 },
+  productTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  productTitle: { flex: 1 },
+  statusChip: { borderRadius: radius.pill, paddingHorizontal: 8, paddingVertical: 3 },
+  benchmarkPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.infoSoft,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 6
+  },
+  productActions: { flexDirection: 'row', gap: spacing.sm },
+  flexBtn: { flex: 1 },
+  orderRowCard: { padding: spacing.md, gap: spacing.xs },
+  orderRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm }
+});

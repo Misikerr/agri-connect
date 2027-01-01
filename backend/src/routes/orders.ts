@@ -1,0 +1,225 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { runInTransaction, withSession } from '../db.js';
+import { HttpError } from '../errors.js';
+import { Order, type OrderStatus } from '../models/Order.js';
+import { Product } from '../models/Product.js';
+import { User } from '../models/User.js';
+import { Delivery } from '../models/Delivery.js';
+import { Review } from '../models/Review.js';
+import { authenticate, authorize, type AuthenticatedRequest } from '../middleware/auth.js';
+import { notifyUser } from '../notifications.js';
+import { getCommissionRate } from '../settings.js';
+
+export const ordersRouter = Router();
+
+const createOrderSchema = z.object({
+  productId: z.string().regex(/^[a-f\d]{24}$/i),
+  quantity: z.coerce.number().int().positive(),
+  deliveryRegion: z.string().trim().min(2).max(100),
+  deliveryZone: z.string().trim().max(100).optional(),
+  deliveryAddress: z.string().trim().min(3).max(500),
+  requestedDeliveryDate: z.coerce.date().optional()
+});
+const checkoutSchema = z.object({
+  items: z.array(z.object({ productId: z.string().regex(/^[a-f\d]{24}$/i), quantity: z.coerce.number().int().positive() })).min(1).max(30),
+  deliveryRegion: z.string().trim().min(2).max(100),
+  deliveryZone: z.string().trim().max(100).optional(),
+  deliveryAddress: z.string().trim().min(3).max(500),
+  requestedDeliveryDate: z.coerce.date().optional()
+}).refine(data => new Set(data.items.map(item => item.productId.toLowerCase())).size === data.items.length, 'Each product can appear only once in the cart');
+
+ordersRouter.use(authenticate);
+
+ordersRouter.get('/', async (req: AuthenticatedRequest, res) => {
+  const user = req.user;
+  if (!user) throw new HttpError(401, 'Sign in to continue');
+  const filter = user.role === 'admin'
+    ? {}
+    : user.role === 'farmer'
+      ? { farmer: user.id }
+      : user.role === 'transporter'
+        ? { transporter: user.id }
+        : { buyer: user.id };
+  const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(200).populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber').lean();
+  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status transporter').populate('transporter', 'fullName phoneNumber').lean();
+  const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), delivery]));
+  const reviewedOrders = user.role === 'buyer' ? await Review.find({ buyer: user.id, order: { $in: orders.map(order => order._id) } }).select('order').lean() : [];
+  const reviewedIds = new Set(reviewedOrders.map(review => review.order.toString()));
+  const items = orders.map(order => ({ ...order, delivery: deliveryByOrder.get(order._id.toString()) ?? null, reviewed: reviewedIds.has(order._id.toString()) }));
+  res.json({ items });
+});
+
+ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res) => {
+  if (req.user?.accountStatus !== 'verified') throw new HttpError(403, 'Your buyer account must be verified before placing orders');
+  const data = createOrderSchema.parse(req.body);
+  const product = await Product.findOne({ _id: data.productId, status: 'active' });
+  if (!product) throw new HttpError(404, 'This product is no longer available');
+  if (data.quantity < product.minimumOrder) throw new HttpError(400, `Minimum order is ${product.minimumOrder} ${product.unit}`);
+  if (data.quantity > product.quantityAvailable) throw new HttpError(409, 'Requested amount is greater than the listed quantity');
+  const commissionRate = await getCommissionRate();
+  const subtotal = Math.round(data.quantity * product.pricePerUnit * 100) / 100;
+  const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
+  const order = await Order.create({
+    buyer: req.user!.id,
+    farmer: product.farmer,
+    product: product.id,
+    productName: product.name,
+    category: product.category,
+    quantity: data.quantity,
+    unit: product.unit,
+    unitPrice: product.pricePerUnit,
+    subtotal,
+    commissionRate,
+    commissionAmount,
+    farmerEarnings: Math.round((subtotal - commissionAmount) * 100) / 100,
+    deliveryRegion: data.deliveryRegion,
+    deliveryZone: data.deliveryZone,
+    deliveryAddress: data.deliveryAddress,
+    requestedDeliveryDate: data.requestedDeliveryDate,
+    status: 'requested',
+    paymentStatus: 'unpaid'
+  });
+  await notifyUser(product.farmer.toString(), 'order', 'New order request', `${data.quantity} ${product.unit} of ${product.name} was requested.`, order.id);
+  res.status(201).json({ item: order });
+});
+
+ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequest, res) => {
+  if (req.user?.accountStatus !== 'verified') throw new HttpError(403, 'Your buyer account must be verified before placing orders');
+  const data = checkoutSchema.parse(req.body);
+  const commissionRate = await getCommissionRate();
+  const createdOrders = await runInTransaction(async (session) => {
+    const orders: InstanceType<typeof Order>[] = [];
+    for (const item of data.items) {
+      const product = await Product.findOne({ _id: item.productId, status: 'active' }).session(session ?? null);
+      if (!product) throw new HttpError(409, 'A product in your cart is no longer available');
+      if (item.quantity < product.minimumOrder) throw new HttpError(400, `${product.name}: minimum order is ${product.minimumOrder} ${product.unit}`);
+      if (item.quantity > product.quantityAvailable) throw new HttpError(409, `${product.name}: requested quantity is greater than available stock`);
+      const subtotal = Math.round(item.quantity * product.pricePerUnit * 100) / 100;
+      const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
+      const created = await Order.create([{
+        buyer: req.user!.id,
+        farmer: product.farmer,
+        product: product.id,
+        productName: product.name,
+        category: product.category,
+        quantity: item.quantity,
+        unit: product.unit,
+        unitPrice: product.pricePerUnit,
+        subtotal,
+        commissionRate,
+        commissionAmount,
+        farmerEarnings: Math.round((subtotal - commissionAmount) * 100) / 100,
+        deliveryRegion: data.deliveryRegion,
+        deliveryZone: data.deliveryZone,
+        deliveryAddress: data.deliveryAddress,
+        requestedDeliveryDate: data.requestedDeliveryDate,
+        status: 'requested',
+        paymentStatus: 'unpaid'
+      }], withSession(session));
+      const order = created[0];
+      if (!order) throw new HttpError(500, 'The order could not be created');
+      orders.push(order);
+    }
+    return orders;
+  });
+  await Promise.all(createdOrders.map(order => notifyUser(order.farmer.toString(), 'order', 'New order request', `${order.quantity} ${order.unit} of ${order.productName} was requested.`, order.id)));
+  res.status(201).json({ items: createdOrders });
+});
+
+ordersRouter.patch('/:id/decision', authorize('farmer'), async (req: AuthenticatedRequest, res) => {
+  const { decision } = z.object({ decision: z.enum(['accept', 'reject']) }).parse(req.body);
+  const result = await runInTransaction(async (session) => {
+    const order = await Order.findOne({ _id: req.params.id, farmer: req.user?.id, status: 'requested' }).session(session ?? null);
+    if (!order) throw new HttpError(404, 'Pending order not found');
+    if (decision === 'reject') {
+      order.status = 'rejected';
+      await order.save(withSession(session));
+      return order;
+    }
+    const product = await Product.findOneAndUpdate(
+      { _id: order.product, status: 'active', quantityAvailable: { $gte: order.quantity } },
+      { $inc: { quantityAvailable: -order.quantity } },
+      { new: true, ...withSession(session) }
+    );
+    if (!product) throw new HttpError(409, 'There is not enough stock to accept this order');
+    order.status = 'accepted';
+    await order.save(withSession(session));
+    return order;
+  });
+  await notifyUser(result.buyer.toString(), 'order', decision === 'accept' ? 'Order accepted' : 'Order declined', `Your order for ${result.productName} was ${decision === 'accept' ? 'accepted' : 'declined'}.`, result.id);
+  res.json({ item: result });
+});
+
+const allowedTransitions: Partial<Record<OrderStatus, OrderStatus[]>> = {
+  accepted: ['processing', 'ready_for_pickup'],
+  processing: ['ready_for_pickup']
+};
+
+ordersRouter.patch('/:id/status', authorize('farmer'), async (req: AuthenticatedRequest, res) => {
+  const { status } = z.object({ status: z.enum(['processing', 'ready_for_pickup']) }).parse(req.body);
+  const order = await runInTransaction(async (session) => {
+    const target = await Order.findOne({ _id: req.params.id, farmer: req.user?.id }).session(session ?? null);
+    if (!target) throw new HttpError(404, 'Order not found');
+    if (!allowedTransitions[target.status as OrderStatus]?.includes(status)) throw new HttpError(409, `Cannot move an order from ${target.status} to ${status}`);
+    if (status === 'ready_for_pickup') {
+      const farmer = await User.findById(target.farmer).select('address woreda region').session(session ?? null);
+      const pickupAddress = farmer?.address || [farmer?.woreda, farmer?.region].filter(Boolean).join(', ');
+      if (!pickupAddress) throw new HttpError(409, 'Add a pickup address to your profile before requesting transport');
+      await Delivery.findOneAndUpdate({ order: target.id }, {
+        order: target.id,
+        farmer: target.farmer,
+        pickupAddress,
+        dropoffAddress: target.deliveryAddress,
+        region: target.deliveryRegion,
+        status: 'available'
+      }, { upsert: true, new: true, setDefaultsOnInsert: true, ...withSession(session) });
+    }
+    target.status = status;
+    await target.save(withSession(session));
+    return target;
+  });
+  await notifyUser(order.buyer.toString(), 'order', 'Order status updated', `Your ${order.productName} order is now ${status.replaceAll('_', ' ')}.`, order.id);
+  res.json({ item: order });
+});
+
+ordersRouter.post('/:id/cancel', authorize('buyer'), async (req: AuthenticatedRequest, res) => {
+  const result = await runInTransaction(async (session) => {
+    const order = await Order.findOne({ _id: req.params.id, buyer: req.user?.id, status: 'requested' }).session(session ?? null);
+    if (!order) throw new HttpError(404, 'Cancelable order not found');
+    order.status = 'cancelled';
+    await order.save(withSession(session));
+    return order;
+  });
+  await notifyUser(result.farmer.toString(), 'order', 'Order cancelled', `The buyer cancelled the request for ${result.productName}.`, result.id);
+  res.json({ item: result });
+});
+
+ordersRouter.post('/:id/dispute', async (req: AuthenticatedRequest, res) => {
+  const { reason } = z.object({ reason: z.string().trim().min(10).max(1000) }).parse(req.body);
+  const user = req.user;
+  if (!user || !['buyer', 'farmer'].includes(user.role)) throw new HttpError(403, 'Only order participants can dispute an order');
+  const order = await runInTransaction(async (session) => {
+    const target = await Order.findOne({ _id: req.params.id, $or: [{ buyer: user.id }, { farmer: user.id }], status: { $in: ['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'] } }).session(session ?? null);
+    if (!target) throw new HttpError(404, 'Order not found or not eligible for dispute');
+    target.disputePreviousStatus = target.status;
+    target.status = 'disputed';
+    target.disputeReason = reason;
+    await target.save(withSession(session));
+    return target;
+  });
+  const admins = await User.find({ role: 'admin' }).select('_id').lean();
+  await Promise.all(admins.map(admin => notifyUser(admin._id.toString(), 'admin', 'Order dispute opened', `A dispute was opened for ${order.productName}.`, order.id)));
+  res.json({ item: order });
+});
+
+ordersRouter.post('/:id/confirm-delivery', authorize('buyer'), async (req: AuthenticatedRequest, res) => {
+  const order = await Order.findOneAndUpdate({ _id: req.params.id, buyer: req.user?.id, status: 'delivered', paymentStatus: 'verified' }, { status: 'completed' }, { new: true });
+  if (!order) {
+    const deliveredOrder = await Order.findOne({ _id: req.params.id, buyer: req.user?.id, status: 'delivered' }).select('paymentStatus');
+    if (!deliveredOrder) throw new HttpError(404, 'Delivered order not found');
+    throw new HttpError(409, 'Payment must be verified before you can complete this order');
+  }
+  await notifyUser(order.farmer.toString(), 'order', 'Delivery confirmed', `The buyer confirmed delivery of ${order.productName}.`, order.id);
+  res.json({ item: order });
+});

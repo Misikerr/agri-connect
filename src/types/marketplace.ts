@@ -1,0 +1,48 @@
+import type { OrderStatus, PaymentStatus } from '@/types/order';
+
+export interface FarmerSummary {
+  _id: string;
+  fullName: string;
+  phoneNumber?: string;
+  farmName?: string;
+  region?: string;
+  zone?: string;
+  accountStatus?: string;
+}
+
+export interface ProductSummary {
+  _id: string;
+  name: string;
+  category: string;
+  description: string;
+  pricePerUnit: number;
+  quantityAvailable: number;
+  unit: string;
+  minimumOrder: number;
+  region: string;
+  grade?: string;
+  imageUrls: string[];
+  status?: 'pending' | 'active' | 'rejected' | 'draft';
+  farmer: FarmerSummary;
+}
+
+export interface OrderSummary {
+  _id: string;
+  productName: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  subtotal: number;
+  commissionAmount: number;
+  farmerEarnings: number;
+  deliveryRegion: string;
+  deliveryZone?: string;
+  deliveryAddress: string;
+  status: OrderStatus;
+  paymentStatus: PaymentStatus;
+  delivery?: { status: string; transporter?: FarmerSummary } | null;
+  reviewed?: boolean;
+  createdAt: string;
+  buyer: FarmerSummary;
+  farmer: FarmerSummary;
+}

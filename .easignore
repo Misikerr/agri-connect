@@ -1,0 +1,13 @@
+node_modules/
+backend/node_modules/
+backend/uploads/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+*.apk
+*.aab
+*.ipa
+.env
+.env.*
+!.env.example

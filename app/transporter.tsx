@@ -1,0 +1,305 @@
+import { useState } from 'react';
+import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
+import { router } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { AppScreen } from '@/components/AppScreen';
+import { AppText } from '@/components/AppText';
+import { Notice } from '@/components/Notice';
+import { PageTitle } from '@/components/PageTitle';
+import { PrimaryButton } from '@/components/PrimaryButton';
+import { RoleGuard } from '@/components/RoleGuard';
+import { SurfaceCard } from '@/components/SurfaceCard';
+import { useResource } from '@/hooks/useResource';
+import { authenticatedRequest } from '@/services/api';
+import { useSession } from '@/state/SessionContext';
+import { callPhoneNumber } from '@/utils/phone';
+import { colors, radius, spacing } from '@/theme/tokens';
+
+interface DeliveryInfo {
+  _id: string;
+  pickupAddress: string;
+  dropoffAddress: string;
+  region: string;
+  status: 'available' | 'assigned' | 'picked_up' | 'in_transit' | 'delivered' | 'cancelled';
+  order: {
+    productName: string;
+    quantity: number;
+    unit: string;
+    subtotal: number;
+    deliveryAddress: string;
+    deliveryRegion: string;
+    buyer?: { fullName: string; phoneNumber?: string; businessName?: string };
+  };
+  farmer: { fullName: string; phoneNumber: string; farmName?: string };
+}
+
+export default function TransporterHome() {
+  return (
+    <RoleGuard role="transporter">
+      <TransporterDashboard />
+    </RoleGuard>
+  );
+}
+
+function TransporterDashboard() {
+  const { user, signOut } = useSession();
+  const [actionError, setActionError] = useState('');
+  const available = useResource<{ items: DeliveryInfo[] }>('/deliveries/available');
+  const mine = useResource<{ items: DeliveryInfo[] }>('/deliveries/mine');
+
+  async function claim(id: string) {
+    await authenticatedRequest(`/deliveries/${id}/claim`, { method: 'POST' });
+    available.reload();
+    mine.reload();
+  }
+
+  async function advance(delivery: DeliveryInfo) {
+    const next = delivery.status === 'assigned' ? 'in_transit' : 'delivered';
+    await authenticatedRequest(`/deliveries/${delivery._id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+    available.reload();
+    mine.reload();
+  }
+
+  async function openRoute(delivery: DeliveryInfo) {
+    const route = `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(delivery.pickupAddress)}&destination=${encodeURIComponent(delivery.dropoffAddress)}`;
+    try {
+      await Linking.openURL(route);
+    } catch {
+      setActionError('A maps app could not be opened on this device.');
+    }
+  }
+
+  const activeMineCount = mine.data?.items.filter(d => ['assigned', 'picked_up', 'in_transit'].includes(d.status)).length ?? 0;
+
+  return (
+    <AppScreen
+      headerTitle="Agri Connect"
+      rightAction={
+        <View style={styles.headerIcons}>
+          <Pressable onPress={() => router.push('/notifications')} style={styles.iconBtn} accessibilityLabel="Notifications">
+            <Ionicons name="notifications-outline" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable onPress={() => router.push('/profile')} style={styles.iconBtn} accessibilityLabel="Profile">
+            <Ionicons name="person-outline" size={20} color={colors.text} />
+          </Pressable>
+        </View>
+      }
+    >
+      <View style={styles.heroRow}>
+        <View style={styles.heroText}>
+          <AppText variant="caption" color={colors.muted}>Transporter dispatch</AppText>
+          <AppText variant="heading">Hello, {user?.fullName}</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            {user?.vehicleType || 'Vehicle'} · {user?.region || 'Service area not set'}
+          </AppText>
+        </View>
+      </View>
+
+      {actionError ? <Notice tone="error" message={actionError} /> : null}
+      {user?.accountStatus !== 'verified' ? (
+        <Notice
+          tone="warning"
+          message="Your transporter profile is pending verification. You can view delivery requests, but claiming is restricted until verified."
+        />
+      ) : null}
+      {!user?.region && !user?.operatingAreas?.length ? (
+        <Notice message="Set your service region in Profile to see matching delivery requests." />
+      ) : null}
+
+      <View style={styles.kpiRow}>
+        <SurfaceCard style={styles.kpiCard}>
+          <AppText variant="caption" color={colors.muted}>Available pickups</AppText>
+          <AppText variant="heading" color={colors.primary}>{available.data?.items.length ?? 0}</AppText>
+        </SurfaceCard>
+        <SurfaceCard style={styles.kpiCard}>
+          <AppText variant="caption" color={colors.muted}>Active runs</AppText>
+          <AppText variant="heading" color={colors.info}>{activeMineCount}</AppText>
+        </SurfaceCard>
+      </View>
+
+      <View style={styles.quickRow}>
+        <PrimaryButton
+          label="Refresh deliveries"
+          icon="refresh-outline"
+          variant="secondary"
+          size="sm"
+          style={styles.flexBtn}
+          onPress={() => {
+            available.reload();
+            mine.reload();
+          }}
+        />
+        <PrimaryButton
+          label="Profile & areas"
+          icon="shield-checkmark-outline"
+          variant="outline"
+          size="sm"
+          style={styles.flexBtn}
+          onPress={() => router.push('/profile')}
+        />
+      </View>
+
+      <PageTitle eyebrow="Dispatch" title="Available deliveries" />
+      {available.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {available.error ? <Notice tone="error" message={available.error} /> : null}
+      {!available.loading && !available.error && !available.data?.items.length ? (
+        <Notice message="No deliveries are available right now." />
+      ) : null}
+      {available.data?.items.map(delivery => (
+        <SurfaceCard key={delivery._id} style={styles.card}>
+          <AppText variant="title">
+            {delivery.order.productName} · {delivery.order.quantity} {delivery.order.unit}
+          </AppText>
+          <View style={styles.routeBox}>
+            <View style={styles.routeLine}>
+              <Ionicons name="ellipse" size={10} color={colors.primary} />
+              <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
+                Pickup: {delivery.pickupAddress}
+              </AppText>
+            </View>
+            <View style={styles.routeLine}>
+              <Ionicons name="location" size={13} color={colors.accent} />
+              <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
+                Dropoff: {delivery.dropoffAddress}
+              </AppText>
+            </View>
+          </View>
+          <AppText variant="caption" color={colors.muted}>
+            Farmer: {delivery.farmer?.farmName || delivery.farmer?.fullName}
+          </AppText>
+          <View style={styles.cardActions}>
+            <PrimaryButton
+              label="Maps"
+              icon="map-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => void openRoute(delivery)}
+            />
+            <PrimaryButton
+              label="Call farm"
+              icon="call-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => void callPhoneNumber(delivery.farmer?.phoneNumber, 'farmer')}
+            />
+            <PrimaryButton
+              label="Accept delivery"
+              icon="checkmark-circle-outline"
+              size="sm"
+              style={styles.flexBtn}
+              disabled={user?.accountStatus !== 'verified'}
+              onPress={() =>
+                void claim(delivery._id).catch(reason =>
+                  setActionError(reason instanceof Error ? reason.message : 'Delivery could not be claimed')
+                )
+              }
+            />
+          </View>
+        </SurfaceCard>
+      ))}
+
+      <PageTitle eyebrow="My Jobs" title="Assigned to me" />
+      {mine.loading ? <ActivityIndicator color={colors.primary} /> : null}
+      {mine.error ? <Notice tone="error" message={mine.error} /> : null}
+      {!mine.loading && !mine.error && !mine.data?.items.length ? (
+        <Notice message="You have not claimed any deliveries yet." />
+      ) : null}
+      {mine.data?.items.map(delivery => (
+        <SurfaceCard key={delivery._id} style={styles.card}>
+          <View style={styles.mineTop}>
+            <AppText variant="title" style={styles.flexBtn}>
+              {delivery.order.productName} · {delivery.order.quantity} {delivery.order.unit}
+            </AppText>
+            <View style={styles.statusChip}>
+              <AppText variant="micro" color={colors.primaryDark}>
+                {delivery.status.replaceAll('_', ' ').toUpperCase()}
+              </AppText>
+            </View>
+          </View>
+          <View style={styles.routeBox}>
+            <View style={styles.routeLine}>
+              <Ionicons name="ellipse" size={10} color={colors.primary} />
+              <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
+                {delivery.pickupAddress}
+              </AppText>
+            </View>
+            <View style={styles.routeLine}>
+              <Ionicons name="location" size={13} color={colors.accent} />
+              <AppText variant="caption" color={colors.textSecondary} style={styles.routeText}>
+                {delivery.dropoffAddress}
+              </AppText>
+            </View>
+          </View>
+          {delivery.status === 'cancelled' ? (
+            <Notice tone="error" message="This delivery was cancelled by an administrator." />
+          ) : null}
+          <View style={styles.cardActions}>
+            <PrimaryButton
+              label="Maps"
+              icon="map-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => void openRoute(delivery)}
+            />
+            <PrimaryButton
+              label="Call farm"
+              icon="call-outline"
+              variant="outline"
+              size="sm"
+              onPress={() => void callPhoneNumber(delivery.farmer?.phoneNumber, 'farmer')}
+            />
+            {delivery.order.buyer?.phoneNumber ? (
+              <PrimaryButton
+                label="Call buyer"
+                icon="call-outline"
+                variant="outline"
+                size="sm"
+                onPress={() => void callPhoneNumber(delivery.order.buyer?.phoneNumber, 'buyer')}
+              />
+            ) : null}
+            {delivery.status !== 'delivered' && delivery.status !== 'cancelled' ? (
+              <PrimaryButton
+                label={delivery.status === 'assigned' ? 'Pick up & start transit' : 'Confirm delivery'}
+                icon="arrow-forward-circle-outline"
+                size="sm"
+                style={styles.flexBtn}
+                onPress={() =>
+                  void advance(delivery).catch(reason =>
+                    setActionError(reason instanceof Error ? reason.message : 'Delivery status could not be updated')
+                  )
+                }
+              />
+            ) : null}
+          </View>
+        </SurfaceCard>
+      ))}
+
+      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+    </AppScreen>
+  );
+}
+
+const styles = StyleSheet.create({
+  headerIcons: { flexDirection: 'row', gap: spacing.xs },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center'
+  },
+  heroRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroText: { gap: 2 },
+  kpiRow: { flexDirection: 'row', gap: spacing.md },
+  kpiCard: { flex: 1, padding: spacing.md, gap: 2 },
+  quickRow: { flexDirection: 'row', gap: spacing.sm },
+  flexBtn: { flex: 1 },
+  card: { padding: spacing.md + 2, gap: spacing.sm },
+  mineTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  statusChip: { backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 4 },
+  routeBox: { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: spacing.sm + 2, gap: 6 },
+  routeLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  routeText: { flex: 1 },
+  cardActions: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' }
+});
