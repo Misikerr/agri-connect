@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { runInTransaction, withSession } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -17,21 +18,28 @@ deliveriesRouter.get('/available', authorize('transporter'), async (req: Authent
   const regions = [...new Set([transporter?.region, ...(transporter?.operatingAreas ?? [])].filter((area): area is string => Boolean(area?.trim())))];
   if (!regions.length) { res.json({ items: [] }); return; }
   const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const items = await Delivery.find({ status: 'available', region: { $in: regions.map(region => new RegExp(`^${escapeRegex(region)}$`, 'i')) } }).sort({ createdAt: 1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryAddress deliveryRegion requestedDeliveryDate buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const items = await Delivery.find({ status: 'available', region: { $in: regions.map(region => new RegExp(`^${escapeRegex(region)}$`, 'i')) } }).sort({ createdAt: 1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryFee deliveryAddress deliveryRegion requestedDeliveryDate buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
   res.json({ items });
 });
 
 deliveriesRouter.get('/mine', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
-  const items = await Delivery.find({ transporter: req.user?.id }).sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const rawItems = await Delivery.find({ transporter: req.user?.id }).select('+handoverPinHash').sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryFee deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const items = rawItems.map(({ handoverPinHash, ...rest }) => ({ ...rest, requiresHandoverPin: Boolean(handoverPinHash) }));
   res.json({ items });
 });
 
 deliveriesRouter.post('/:id/claim', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
   if (req.user?.accountStatus !== 'verified') throw new HttpError(403, 'Your transporter profile must be verified before claiming deliveries');
-  const delivery = await runInTransaction(async (session) => {
+  const { deliveryFee } = z.object({ deliveryFee: z.coerce.number().min(0).max(500000).optional() }).parse(req.body ?? {});
+  const { delivery, buyerId, productName } = await runInTransaction(async (session) => {
+    const update: Record<string, unknown> = { status: 'assigned', transporter: req.user!.id, acceptedAt: new Date() };
+    if (deliveryFee !== undefined && deliveryFee > 0) {
+      update.offeredFee = deliveryFee;
+      update.feeStatus = 'quoted';
+    }
     const claimed = await Delivery.findOneAndUpdate(
       { _id: req.params.id, status: 'available' },
-      { status: 'assigned', transporter: req.user!.id, acceptedAt: new Date() },
+      update,
       { new: true, ...withSession(session) }
     );
     if (!claimed) throw new HttpError(409, 'This delivery has already been assigned');
@@ -43,28 +51,60 @@ deliveriesRouter.post('/:id/claim', authorize('transporter'), async (req: Authen
       throw new HttpError(409, 'The order is no longer ready for pickup');
     }
     order.transporter = new mongoose.Types.ObjectId(req.user!.id);
+    if (deliveryFee !== undefined && deliveryFee > 0) order.deliveryFee = deliveryFee;
     await order.save(withSession(session));
-    return claimed;
+    return { delivery: claimed, buyerId: order.buyer.toString(), productName: order.productName };
   });
-  await notifyUser(delivery.farmer.toString(), 'delivery', 'Transporter assigned', 'A transporter accepted the delivery for this order.', delivery.order.toString());
+  const feeNote = delivery.offeredFee > 0 ? ` Delivery fee: ${delivery.offeredFee} ETB.` : '';
+  await notifyUser(delivery.farmer.toString(), 'delivery', 'Transporter assigned', `A transporter accepted the delivery for ${productName}.${feeNote}`, delivery.order.toString());
+  if (delivery.offeredFee > 0) {
+    await notifyUser(buyerId, 'delivery', 'Delivery fee quoted', `Transporter quoted ${delivery.offeredFee} ETB delivery fee for ${productName}.`, delivery.order.toString());
+  }
+  res.json({ item: delivery });
+});
+
+deliveriesRouter.patch('/:id/fee', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
+  const { deliveryFee } = z.object({ deliveryFee: z.coerce.number().min(0).max(500000) }).parse(req.body);
+  const { delivery, buyerId, productName } = await runInTransaction(async (session) => {
+    const target = await Delivery.findOne({ _id: req.params.id, transporter: req.user?.id, status: 'assigned' }).session(session ?? null);
+    if (!target) throw new HttpError(404, 'Assigned delivery awaiting pickup not found');
+    target.offeredFee = deliveryFee;
+    target.feeStatus = deliveryFee > 0 ? 'quoted' : 'none';
+    await target.save(withSession(session));
+    const order = await Order.findByIdAndUpdate(target.order, { deliveryFee }, { new: true, ...withSession(session) });
+    return { delivery: target, buyerId: order?.buyer.toString() ?? '', productName: order?.productName ?? 'order' };
+  });
+  if (buyerId) {
+    await notifyUser(buyerId, 'delivery', 'Delivery fee updated', `Transporter set the delivery fee for ${productName} to ${deliveryFee} ETB.`, delivery.order.toString());
+  }
   res.json({ item: delivery });
 });
 
 deliveriesRouter.patch('/:id/status', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
-  const { status } = z.object({ status: z.enum(['picked_up', 'in_transit', 'delivered']) }).parse(req.body);
+  const { status, handoverPin, proofNote } = z.object({
+    status: z.enum(['picked_up', 'in_transit', 'delivered']),
+    handoverPin: z.string().trim().regex(/^\d{4}$/, 'Enter the 4-digit handover PIN from the buyer').optional(),
+    proofNote: z.string().trim().max(500).optional()
+  }).parse(req.body);
   const transitions: Record<string, Array<'picked_up' | 'in_transit' | 'delivered'>> = {
     assigned: ['picked_up', 'in_transit'],
     picked_up: ['in_transit', 'delivered'],
     in_transit: ['delivered']
   };
   const { delivery, buyerId, productName, orderId } = await runInTransaction(async (session) => {
-    const target = await Delivery.findOne({ _id: req.params.id, transporter: req.user?.id }).session(session ?? null);
+    const target = await Delivery.findOne({ _id: req.params.id, transporter: req.user?.id }).select('+handoverPinHash').session(session ?? null);
     if (!target) throw new HttpError(404, 'Delivery not found');
     if (!transitions[target.status]?.includes(status)) throw new HttpError(409, `Cannot move delivery from ${target.status} to ${status}`);
+    if (status === 'delivered' && target.handoverPinHash) {
+      if (!handoverPin) throw new HttpError(400, 'Enter the 4-digit buyer handover PIN to confirm delivery');
+      const matches = await bcrypt.compare(handoverPin, target.handoverPinHash);
+      if (!matches) throw new HttpError(400, 'Invalid 4-digit handover PIN. Ask the buyer for their delivery PIN.');
+    }
     const expectedOrderStatus = target.status === 'assigned' ? 'ready_for_pickup' : 'in_transit';
     const order = await Order.findOne({ _id: target.order, transporter: req.user?.id, status: expectedOrderStatus }).session(session ?? null);
     if (!order) throw new HttpError(409, 'The order status changed or is disputed; contact an administrator before advancing this delivery');
     target.status = status;
+    if (proofNote) target.proofNote = proofNote;
     if (status === 'picked_up' || (status === 'in_transit' && !target.pickedUpAt)) target.pickedUpAt = new Date();
     if (status === 'delivered') target.deliveredAt = new Date();
     if (status === 'picked_up' || status === 'in_transit') order.status = 'in_transit';

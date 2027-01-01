@@ -3,12 +3,15 @@ import { ActivityIndicator, Image, StyleSheet, View } from 'react-native';
 import { router, useIsFocused } from 'expo-router';
 import { AppScreen } from '@/components/AppScreen';
 import { AppText } from '@/components/AppText';
+import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import { PrimaryButton } from '@/components/PrimaryButton';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { colors, radius, shadows, spacing } from '@/theme/tokens';
 
 export default function WelcomeScreen() {
   const { user, loading } = useSession();
+  const { t } = useLanguage();
   const isFocused = useIsFocused();
 
   useEffect(() => {
@@ -36,26 +39,28 @@ export default function WelcomeScreen() {
           </View>
 
           <AppText variant="micro" color={colors.primaryDark} style={styles.brandName}>
-            AGRI CONNECT
+            {t('brandTag')}
           </AppText>
 
           <AppText variant="display" style={styles.title}>
-            Fresh harvest,{'\n'}direct trade.
+            {t('heroTitle')}
           </AppText>
 
           <AppText color={colors.muted} style={styles.subtitle}>
-            Direct wholesale trade for Ethiopian cooperatives, commercial farms, and B2B buyers.
+            {t('heroSubtitle')}
           </AppText>
+
+          <LanguageSwitcher />
         </View>
 
         <View style={styles.actions}>
           <PrimaryButton
-            label="Create an account"
+            label={t('createAccount')}
             icon="arrow-forward"
             onPress={() => router.push('/register')}
           />
           <PrimaryButton
-            label="Sign in"
+            label={t('signIn')}
             variant="outline"
             onPress={() => router.push('/login')}
           />

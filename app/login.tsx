@@ -9,11 +9,13 @@ import { PageTitle } from '@/components/PageTitle';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { ApiError, getApiBaseUrl, loadSavedApiBaseUrl, setSavedApiBaseUrl } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function LoginScreen() {
   const { signIn } = useSession();
+  const { t } = useLanguage();
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -62,16 +64,16 @@ export default function LoginScreen() {
   }
 
   return (
-    <AppScreen headerTitle="Sign in" showBack onBack={() => router.replace('/')}>
+    <AppScreen headerTitle={t('signIn')} showBack onBack={() => router.replace('/')}>
       <PageTitle
-        eyebrow="Agri Connect"
-        title="Welcome back"
-        subtitle="Sign in with your phone number or email address."
+        eyebrow={t('brandTag')}
+        title={t('welcomeBack')}
+        subtitle={t('signInSubtitle')}
       />
       <SurfaceCard>
         {error ? <Notice tone="error" message={error} /> : null}
         <FormField
-          label="Phone number or email"
+          label={t('phoneOrEmail')}
           value={login}
           onChangeText={setLogin}
           autoCapitalize="none"
@@ -82,7 +84,7 @@ export default function LoginScreen() {
           placeholder="09…, +251…, or you@example.com"
         />
         <FormField
-          label="Password"
+          label={t('password')}
           value={password}
           onChangeText={setPassword}
           secureTextEntry
@@ -91,7 +93,7 @@ export default function LoginScreen() {
           onSubmitEditing={() => void submit()}
         />
         <PrimaryButton
-          label={busy ? 'Signing in…' : 'Sign in'}
+          label={busy ? 'Signing in…' : t('signIn')}
           icon="log-in-outline"
           loading={busy}
           disabled={busy || !login.trim() || !password}
@@ -99,14 +101,14 @@ export default function LoginScreen() {
         />
         <Pressable onPress={() => router.push('/forgot-password' as never)} style={styles.forgotLink}>
           <AppText variant="caption" color={colors.primary}>
-            Forgot password?
+            {t('forgotPassword')}
           </AppText>
         </Pressable>
       </SurfaceCard>
       <View style={styles.footer}>
-        <AppText color={colors.muted}>New to Agri Connect? </AppText>
+        <AppText color={colors.muted}>{t('newToApp')} </AppText>
         <AppText variant="label" color={colors.primary} onPress={() => router.replace('/register')}>
-          Create an account
+          {t('createAccount')}
         </AppText>
       </View>
 

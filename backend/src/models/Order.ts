@@ -24,6 +24,8 @@ export interface OrderRecord {
   status: OrderStatus;
   paymentMethod?: PreferredPaymentMethod;
   paymentStatus: PaymentStatus;
+  deliveryFee?: number;
+  handoverPin?: string;
   transporter?: Types.ObjectId;
   disputeReason?: string;
   disputePreviousStatus?: OrderStatus;
@@ -50,6 +52,8 @@ const orderSchema = new Schema<OrderRecord>({
   status: { type: String, enum: ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'completed', 'rejected', 'cancelled', 'disputed'], default: 'requested', index: true },
   paymentMethod: { type: String, enum: ['cash_on_delivery', 'manual_transfer'], default: 'cash_on_delivery' },
   paymentStatus: { type: String, enum: ['unpaid', 'submitted', 'verified', 'refunded'], default: 'unpaid' },
+  deliveryFee: { type: Number, min: 0, default: 0 },
+  handoverPin: { type: String, select: false },
   transporter: { type: Schema.Types.ObjectId, ref: 'User' },
   disputeReason: String,
   disputePreviousStatus: { type: String, enum: ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'completed', 'rejected', 'cancelled', 'disputed'] },

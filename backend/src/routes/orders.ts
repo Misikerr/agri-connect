@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { runInTransaction, withSession } from '../db.js';
 import { HttpError } from '../errors.js';
@@ -46,9 +48,20 @@ ordersRouter.get('/', async (req: AuthenticatedRequest, res) => {
       : user.role === 'transporter'
         ? { transporter: user.id }
         : { buyer: user.id };
-  const orders = await Order.find(filter).sort({ createdAt: -1 }).limit(200).populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber').lean();
-  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status transporter').populate('transporter', 'fullName phoneNumber').lean();
-  const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), delivery]));
+  const ordersQuery = Order.find(filter).sort({ createdAt: -1 }).limit(200);
+  if (user.role === 'buyer') ordersQuery.select('+handoverPin');
+  const orders = await ordersQuery.populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber').lean();
+  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status offeredFee feeStatus proofNote handoverPinHash transporter').populate('transporter', 'fullName phoneNumber').lean();
+  const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), {
+    _id: delivery._id,
+    order: delivery.order,
+    status: delivery.status,
+    offeredFee: delivery.offeredFee,
+    feeStatus: delivery.feeStatus,
+    proofNote: delivery.proofNote,
+    hasHandoverPin: Boolean(delivery.handoverPinHash),
+    transporter: delivery.transporter
+  }]));
   const reviewedOrders = user.role === 'buyer' ? await Review.find({ buyer: user.id, order: { $in: orders.map(order => order._id) } }).select('order').lean() : [];
   const reviewedIds = new Set(reviewedOrders.map(review => review.order.toString()));
   const showCommission = user.role === 'admin' || user.role === 'farmer';
@@ -192,29 +205,47 @@ const allowedTransitions: Partial<Record<OrderStatus, OrderStatus[]>> = {
 };
 
 ordersRouter.patch('/:id/status', authorize('farmer'), async (req: AuthenticatedRequest, res) => {
-  const { status } = z.object({ status: z.enum(['processing', 'ready_for_pickup']) }).parse(req.body);
-  const order = await runInTransaction(async (session) => {
-    const target = await Order.findOne({ _id: req.params.id, farmer: req.user?.id }).session(session ?? null);
+  const { status, deliveryFee } = z.object({
+    status: z.enum(['processing', 'ready_for_pickup']),
+    deliveryFee: z.coerce.number().min(0).max(500000).optional()
+  }).parse(req.body);
+  const { order, issuedPin } = await runInTransaction(async (session) => {
+    const target = await Order.findOne({ _id: req.params.id, farmer: req.user?.id }).select('+handoverPin').session(session ?? null);
     if (!target) throw new HttpError(404, 'Order not found');
     if (!allowedTransitions[target.status as OrderStatus]?.includes(status)) throw new HttpError(409, `Cannot move an order from ${target.status} to ${status}`);
+    let pin: string | undefined;
     if (status === 'ready_for_pickup') {
       const farmer = await User.findById(target.farmer).select('address woreda region').session(session ?? null);
       const pickupAddress = farmer?.address || [farmer?.woreda, farmer?.region].filter(Boolean).join(', ');
       if (!pickupAddress) throw new HttpError(409, 'Add a pickup address to your profile before requesting transport');
+      pin = target.handoverPin || String(crypto.randomInt(1000, 10000));
+      target.handoverPin = pin;
+      const handoverPinHash = await bcrypt.hash(pin, 8);
+      const feeValue = deliveryFee ?? target.deliveryFee ?? 0;
+      target.deliveryFee = feeValue;
       await Delivery.findOneAndUpdate({ order: target.id }, {
         order: target.id,
         farmer: target.farmer,
         pickupAddress,
         dropoffAddress: target.deliveryAddress,
         region: target.deliveryRegion,
+        offeredFee: feeValue,
+        feeStatus: feeValue > 0 ? 'offered' : 'none',
+        handoverPinHash,
         status: 'available'
       }, { upsert: true, new: true, setDefaultsOnInsert: true, ...withSession(session) });
     }
     target.status = status;
     await target.save(withSession(session));
-    return target;
+    return { order: target, issuedPin: pin };
   });
-  await notifyUser(order.buyer.toString(), 'order', 'Order status updated', `Your ${order.productName} order is now ${status.replaceAll('_', ' ')}.`, order.id);
+  await notifyUser(
+    order.buyer.toString(),
+    'order',
+    'Order status updated',
+    `Your ${order.productName} order is now ${status.replaceAll('_', ' ')}.${issuedPin ? ` Your 4-digit delivery handover PIN is ${issuedPin}.` : ''}`,
+    order.id
+  );
   res.json({ item: order });
 });
 

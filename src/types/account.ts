@@ -18,4 +18,6 @@ export interface UserProfile {
   vehicleType?: string;
   vehicleCapacity?: number;
   operatingAreas?: string[];
+  verificationDocUrl?: string;
+  verificationDocLabel?: string;
 }

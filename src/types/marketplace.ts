@@ -42,7 +42,9 @@ export interface OrderSummary {
   status: OrderStatus;
   paymentMethod?: 'cash_on_delivery' | 'manual_transfer';
   paymentStatus: PaymentStatus;
-  delivery?: { status: string; transporter?: FarmerSummary } | null;
+  deliveryFee?: number;
+  handoverPin?: string;
+  delivery?: { status: string; offeredFee?: number; feeStatus?: string; proofNote?: string; hasHandoverPin?: boolean; transporter?: FarmerSummary } | null;
   reviewed?: boolean;
   createdAt: string;
   buyer: FarmerSummary;

@@ -13,6 +13,7 @@ import { StatusBadge } from '@/components/StatusBadge';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { confirmAction } from '@/utils/confirm';
 import { callPhoneNumber } from '@/utils/phone';
@@ -32,6 +33,7 @@ export default function OrdersScreen() {
 }
 
 function OrdersList() {
+  const { t } = useLanguage();
   const { data, loading, error, reload } = useResource<{ items: OrderSummary[] }>('/orders');
   const [filter, setFilter] = useState<FilterTab>('all');
 
@@ -53,9 +55,9 @@ function OrdersList() {
       }
     >
       <PageTitle
-        eyebrow="Marketplace"
-        title="Order tracking"
-        subtitle="Follow requests, payments, and fulfillment in one place."
+        eyebrow={t('marketplaceEyebrow')}
+        title={t('orderTracking')}
+        subtitle="Follow requests, payments, delivery pricing, and handover PINs."
       />
 
       <View style={styles.filterTabs}>
@@ -89,8 +91,10 @@ function OrdersList() {
 
 function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () => void }) {
   const { user } = useSession();
+  const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [offeredDeliveryFee, setOfferedDeliveryFee] = useState(order.deliveryFee ? String(order.deliveryFee) : '');
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>(
     order.paymentMethod ?? 'manual_transfer'
   );
@@ -177,6 +181,17 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
               Transport: {order.delivery.status.replaceAll('_', ' ')}
               {order.delivery.transporter ? ` · ${order.delivery.transporter.fullName}` : ''}
+              {(order.deliveryFee ?? order.delivery.offeredFee ?? 0) > 0
+                ? ` · ${t('deliveryFeeLabel')}: ${(order.deliveryFee ?? order.delivery.offeredFee ?? 0).toLocaleString()} ETB`
+                : ''}
+            </AppText>
+          </View>
+        ) : null}
+        {order.delivery?.proofNote ? (
+          <View style={styles.infoLine}>
+            <Ionicons name="document-text-outline" size={15} color={colors.primary} />
+            <AppText variant="caption" color={colors.primaryDark} style={styles.infoText}>
+              Handover note: {order.delivery.proofNote}
             </AppText>
           </View>
         ) : null}
@@ -255,13 +270,43 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
         </View>
       ) : null}
 
+      {user?.role === 'buyer' && order.handoverPin && ['ready_for_pickup', 'in_transit'].includes(order.status) ? (
+        <View style={styles.pinBanner}>
+          <View style={styles.pinRow}>
+            <Ionicons name="shield-checkmark" size={18} color={colors.primaryDark} />
+            <AppText variant="label" color={colors.primaryDark}>
+              {t('handoverPinLabel')}: {order.handoverPin}
+            </AppText>
+          </View>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {t('handoverPinHint')}
+          </AppText>
+        </View>
+      ) : null}
+
       {user?.role === 'farmer' && (order.status === 'accepted' || order.status === 'processing') ? (
-        <PrimaryButton
-          label="Mark ready for pickup"
-          icon="cube-outline"
-          disabled={busy}
-          onPress={() => void act(`/orders/${order._id}/status`, 'PATCH', { status: 'ready_for_pickup' })}
-        />
+        <View style={styles.sectionBox}>
+          <FormField
+            label="Suggested delivery fee in ETB (optional)"
+            value={offeredDeliveryFee}
+            onChangeText={setOfferedDeliveryFee}
+            keyboardType="numeric"
+            placeholder="0"
+            icon="car-outline"
+          />
+          <PrimaryButton
+            label="Mark ready for pickup"
+            icon="cube-outline"
+            disabled={busy}
+            onPress={() => {
+              const feeNum = offeredDeliveryFee.trim() ? Number(offeredDeliveryFee) : undefined;
+              void act(`/orders/${order._id}/status`, 'PATCH', {
+                status: 'ready_for_pickup',
+                ...(feeNum !== undefined && Number.isFinite(feeNum) && feeNum >= 0 ? { deliveryFee: feeNum } : {})
+              });
+            }}
+          />
+        </View>
       ) : null}
 
       {user?.role === 'buyer' && order.status === 'requested' ? (
@@ -494,6 +539,15 @@ const styles = StyleSheet.create({
   payOptionDisabled: { opacity: 0.5 },
   stars: { flexDirection: 'row', gap: spacing.xs },
   starBtn: { padding: 4 },
+  pinBanner: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.surfaceStrong,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: 4
+  },
+  pinRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   disputeWrap: { gap: spacing.xs },
   disputeToggle: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 4 }
 });

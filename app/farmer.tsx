@@ -11,6 +11,7 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { StatusBadge } from '@/components/StatusBadge';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { confirmAction } from '@/utils/confirm';
@@ -34,10 +35,12 @@ const productStatusPalette = {
 
 function FarmerDashboard() {
   const { user, signOut } = useSession();
+  const { t } = useLanguage();
   const [actionError, setActionError] = useState('');
   const products = useResource<{ items: ProductSummary[] }>('/products/mine');
   const orders = useResource<{ items: OrderSummary[] }>('/orders');
   const market = useResource<{
+    summary?: { activeListings: number; totalOrders90d: number; totalVolumeEtb90d: number };
     prices: Array<{ category: string; unit: string; averagePrice: number; listingCount: number }>;
   }>(
     `/market/insights${
@@ -92,7 +95,7 @@ function FarmerDashboard() {
       <View style={styles.heroRow}>
         <View style={styles.heroText}>
           <AppText variant="caption" color={colors.muted}>
-            Farmer workspace
+            {t('farmerWorkspace')}
           </AppText>
           <AppText variant="heading">Hello, {user?.fullName}</AppText>
           <AppText variant="caption" color={colors.muted}>
@@ -164,7 +167,7 @@ function FarmerDashboard() {
 
       <View style={styles.actionStack}>
         <PrimaryButton
-          label="Add new product"
+          label={t('addProduct')}
           icon="add-circle-outline"
           onPress={() => router.push('/farmer-new-product')}
         />
@@ -190,7 +193,7 @@ function FarmerDashboard() {
 
       <PageTitle
         eyebrow="Inventory"
-        title="My products"
+        title={t('myProducts')}
         subtitle="Manage your produce pricing, stock, and listing photos."
       />
       {market.error ? <Notice message={market.error} /> : null}
@@ -289,7 +292,7 @@ function FarmerDashboard() {
       })}
 
       <PageTitle
-        title="Recent orders"
+        title={t('recentOrders')}
         subtitle="Latest buyer requests for your produce."
         right={
           <Pressable onPress={() => router.push('/orders')}>
@@ -370,7 +373,7 @@ function FarmerDashboard() {
         </SurfaceCard>
       ))}
 
-      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+      <PrimaryButton label={t('signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
     </AppScreen>
   );
 }

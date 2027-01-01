@@ -19,6 +19,8 @@ export interface UserRecord {
   vehicleType?: string;
   vehicleCapacity?: number;
   operatingAreas?: string[];
+  verificationDocUrl?: string;
+  verificationDocLabel?: string;
   resetCodeHash?: string;
   resetCodeExpiresAt?: Date;
   resetCodeAttempts?: number;
@@ -40,6 +42,8 @@ const userSchema = new Schema<UserRecord>({
   vehicleType: { type: String, trim: true },
   vehicleCapacity: { type: Number, min: 0 },
   operatingAreas: [{ type: String, trim: true }],
+  verificationDocUrl: { type: String, trim: true },
+  verificationDocLabel: { type: String, trim: true, maxlength: 120 },
   resetCodeHash: { type: String, select: false },
   resetCodeExpiresAt: { type: Date, select: false },
   resetCodeAttempts: { type: Number, default: 0, select: false }

@@ -3,7 +3,7 @@ import { apiRequest, loadSavedApiBaseUrl, tokenStore } from '@/services/api';
 import type { UserProfile, UserRole } from '@/types/account';
 
 type Credentials = { login: string; password: string };
-type ProfileUpdate = Pick<RegistrationData, 'fullName' | 'email' | 'region' | 'zone' | 'woreda' | 'address' | 'farmName' | 'businessName' | 'vehicleType' | 'vehicleCapacity' | 'operatingAreas'>;
+type ProfileUpdate = Pick<RegistrationData, 'fullName' | 'email' | 'region' | 'zone' | 'woreda' | 'address' | 'farmName' | 'businessName' | 'vehicleType' | 'vehicleCapacity' | 'operatingAreas' | 'verificationDocUrl' | 'verificationDocLabel'>;
 export type RegistrationData = {
   fullName: string;
   phoneNumber: string;
@@ -19,6 +19,8 @@ export type RegistrationData = {
   vehicleType?: string;
   vehicleCapacity?: number;
   operatingAreas?: string[];
+  verificationDocUrl?: string;
+  verificationDocLabel?: string;
 };
 
 type AuthResult = { token: string; user: UserProfile };

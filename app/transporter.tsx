@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { AppScreen } from '@/components/AppScreen';
 import { AppText } from '@/components/AppText';
+import { FormField } from '@/components/FormField';
 import { Notice } from '@/components/Notice';
 import { PageTitle } from '@/components/PageTitle';
 import { PrimaryButton } from '@/components/PrimaryButton';
@@ -11,6 +12,7 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { callPhoneNumber } from '@/utils/phone';
 import { colors, radius, spacing } from '@/theme/tokens';
@@ -20,12 +22,17 @@ interface DeliveryInfo {
   pickupAddress: string;
   dropoffAddress: string;
   region: string;
+  offeredFee?: number;
+  feeStatus?: string;
+  requiresHandoverPin?: boolean;
+  proofNote?: string;
   status: 'available' | 'assigned' | 'picked_up' | 'in_transit' | 'delivered' | 'cancelled';
   order: {
     productName: string;
     quantity: number;
     unit: string;
     subtotal: number;
+    deliveryFee?: number;
     deliveryAddress: string;
     deliveryRegion: string;
     buyer?: { fullName: string; phoneNumber?: string; businessName?: string };
@@ -43,19 +50,62 @@ export default function TransporterHome() {
 
 function TransporterDashboard() {
   const { user, signOut } = useSession();
+  const { t } = useLanguage();
   const [actionError, setActionError] = useState('');
+  const [feeInputs, setFeeInputs] = useState<Record<string, string>>({});
+  const [pinInputs, setPinInputs] = useState<Record<string, string>>({});
+  const [noteInputs, setNoteInputs] = useState<Record<string, string>>({});
   const available = useResource<{ items: DeliveryInfo[] }>('/deliveries/available');
   const mine = useResource<{ items: DeliveryInfo[] }>('/deliveries/mine');
 
-  async function claim(id: string) {
-    await authenticatedRequest(`/deliveries/${id}/claim`, { method: 'POST' });
+  async function claim(delivery: DeliveryInfo) {
+    setActionError('');
+    const rawFee = feeInputs[delivery._id]?.trim();
+    const deliveryFee = rawFee ? Number(rawFee) : undefined;
+    if (rawFee && (!Number.isFinite(deliveryFee) || (deliveryFee ?? 0) < 0)) {
+      setActionError('Enter a valid non-negative delivery fee in ETB.');
+      return;
+    }
+    await authenticatedRequest(`/deliveries/${delivery._id}/claim`, {
+      method: 'POST',
+      body: JSON.stringify(deliveryFee !== undefined ? { deliveryFee } : {})
+    });
     available.reload();
     mine.reload();
   }
 
+  async function saveFee(delivery: DeliveryInfo) {
+    setActionError('');
+    const rawFee = feeInputs[delivery._id]?.trim();
+    const deliveryFee = Number(rawFee);
+    if (!rawFee || !Number.isFinite(deliveryFee) || deliveryFee < 0) {
+      setActionError('Enter a valid delivery fee in ETB.');
+      return;
+    }
+    await authenticatedRequest(`/deliveries/${delivery._id}/fee`, {
+      method: 'PATCH',
+      body: JSON.stringify({ deliveryFee })
+    });
+    mine.reload();
+  }
+
   async function advance(delivery: DeliveryInfo) {
+    setActionError('');
     const next = delivery.status === 'assigned' ? 'in_transit' : 'delivered';
-    await authenticatedRequest(`/deliveries/${delivery._id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next }) });
+    const handoverPin = pinInputs[delivery._id]?.trim();
+    const proofNote = noteInputs[delivery._id]?.trim();
+    if (next === 'delivered' && delivery.requiresHandoverPin && !/^\d{4}$/.test(handoverPin || '')) {
+      setActionError('Enter the 4-digit buyer handover PIN to confirm delivery.');
+      return;
+    }
+    await authenticatedRequest(`/deliveries/${delivery._id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        status: next,
+        ...(next === 'delivered' && handoverPin ? { handoverPin } : {}),
+        ...(next === 'delivered' && proofNote ? { proofNote } : {})
+      })
+    });
     available.reload();
     mine.reload();
   }
@@ -87,7 +137,7 @@ function TransporterDashboard() {
     >
       <View style={styles.heroRow}>
         <View style={styles.heroText}>
-          <AppText variant="caption" color={colors.muted}>Transporter dispatch</AppText>
+          <AppText variant="caption" color={colors.muted}>{t('transporterDispatch')}</AppText>
           <AppText variant="heading">Hello, {user?.fullName}</AppText>
           <AppText variant="caption" color={colors.muted}>
             {user?.vehicleType || 'Vehicle'} · {user?.region || 'Service area not set'}
@@ -99,7 +149,7 @@ function TransporterDashboard() {
       {user?.accountStatus !== 'verified' ? (
         <Notice
           tone="warning"
-          message="Your transporter profile is pending verification. You can view delivery requests, but claiming is restricted until verified."
+          message="Your transporter profile is pending verification. Upload your license in Profile; claiming is restricted until verified."
         />
       ) : null}
       {!user?.region && !user?.operatingAreas?.length ? (
@@ -108,7 +158,7 @@ function TransporterDashboard() {
 
       <View style={styles.kpiRow}>
         <SurfaceCard style={styles.kpiCard}>
-          <AppText variant="caption" color={colors.muted}>Available pickups</AppText>
+          <AppText variant="caption" color={colors.muted}>{t('availableDeliveries')}</AppText>
           <AppText variant="heading" color={colors.primary}>{available.data?.items.length ?? 0}</AppText>
         </SurfaceCard>
         <SurfaceCard style={styles.kpiCard}>
@@ -139,7 +189,7 @@ function TransporterDashboard() {
         />
       </View>
 
-      <PageTitle eyebrow="Dispatch" title="Available deliveries" />
+      <PageTitle eyebrow="Dispatch" title={t('availableDeliveries')} />
       {available.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {available.error ? <Notice tone="error" message={available.error} /> : null}
       {!available.loading && !available.error && !available.data?.items.length ? (
@@ -166,7 +216,16 @@ function TransporterDashboard() {
           </View>
           <AppText variant="caption" color={colors.muted}>
             Farmer: {delivery.farmer?.farmName || delivery.farmer?.fullName}
+            {(delivery.offeredFee ?? 0) > 0 ? ` · Offered fee: ${delivery.offeredFee?.toLocaleString()} ETB` : ''}
           </AppText>
+          <FormField
+            label="Quote delivery fee in ETB (optional)"
+            value={feeInputs[delivery._id] ?? (delivery.offeredFee ? String(delivery.offeredFee) : '')}
+            onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
+            keyboardType="numeric"
+            placeholder="e.g. 2500"
+            icon="cash-outline"
+          />
           <View style={styles.cardActions}>
             <PrimaryButton
               label="Maps"
@@ -189,7 +248,7 @@ function TransporterDashboard() {
               style={styles.flexBtn}
               disabled={user?.accountStatus !== 'verified'}
               onPress={() =>
-                void claim(delivery._id).catch(reason =>
+                void claim(delivery).catch(reason =>
                   setActionError(reason instanceof Error ? reason.message : 'Delivery could not be claimed')
                 )
               }
@@ -198,7 +257,7 @@ function TransporterDashboard() {
         </SurfaceCard>
       ))}
 
-      <PageTitle eyebrow="My Jobs" title="Assigned to me" />
+      <PageTitle eyebrow="My Jobs" title={t('assignedToMe')} />
       {mine.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {mine.error ? <Notice tone="error" message={mine.error} /> : null}
       {!mine.loading && !mine.error && !mine.data?.items.length ? (
@@ -230,6 +289,58 @@ function TransporterDashboard() {
               </AppText>
             </View>
           </View>
+          {(delivery.offeredFee ?? delivery.order.deliveryFee ?? 0) > 0 ? (
+            <AppText variant="label" color={colors.primaryDark}>
+              {t('deliveryFeeLabel')}: {(delivery.offeredFee ?? delivery.order.deliveryFee ?? 0).toLocaleString()} ETB
+            </AppText>
+          ) : null}
+          {delivery.status === 'assigned' ? (
+            <View style={styles.feeRow}>
+              <View style={styles.flexBtn}>
+                <FormField
+                  label="Update delivery fee (ETB)"
+                  value={feeInputs[delivery._id] ?? (delivery.offeredFee ? String(delivery.offeredFee) : '')}
+                  onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
+                  keyboardType="numeric"
+                  placeholder="e.g. 2500"
+                />
+              </View>
+              <PrimaryButton
+                label="Save fee"
+                variant="secondary"
+                size="sm"
+                onPress={() =>
+                  void saveFee(delivery).catch(reason =>
+                    setActionError(reason instanceof Error ? reason.message : 'Fee could not be saved')
+                  )
+                }
+              />
+            </View>
+          ) : null}
+          {delivery.status === 'in_transit' || delivery.status === 'picked_up' ? (
+            <View style={styles.pinBox}>
+              <FormField
+                label={delivery.requiresHandoverPin ? '4-digit buyer handover PIN (required)' : '4-digit buyer handover PIN (if provided)'}
+                value={pinInputs[delivery._id] ?? ''}
+                onChangeText={val => setPinInputs(prev => ({ ...prev, [delivery._id]: val }))}
+                keyboardType="number-pad"
+                maxLength={4}
+                placeholder="Ask buyer on drop-off"
+                icon="key-outline"
+              />
+              <FormField
+                label="Delivery note (optional)"
+                value={noteInputs[delivery._id] ?? ''}
+                onChangeText={val => setNoteInputs(prev => ({ ...prev, [delivery._id]: val }))}
+                placeholder="Received by storekeeper / gate info"
+              />
+            </View>
+          ) : null}
+          {delivery.proofNote ? (
+            <AppText variant="caption" color={colors.primaryDark}>
+              Handover note: {delivery.proofNote}
+            </AppText>
+          ) : null}
           {delivery.status === 'cancelled' ? (
             <Notice tone="error" message="This delivery was cancelled by an administrator." />
           ) : null}
@@ -274,7 +385,7 @@ function TransporterDashboard() {
         </SurfaceCard>
       ))}
 
-      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+      <PrimaryButton label={t('signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
     </AppScreen>
   );
 }
@@ -301,5 +412,7 @@ const styles = StyleSheet.create({
   routeBox: { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: spacing.sm + 2, gap: 6 },
   routeLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   routeText: { flex: 1 },
+  feeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
+  pinBox: { backgroundColor: colors.surfaceMuted, borderRadius: radius.md, padding: spacing.sm + 2, gap: spacing.xs },
   cardActions: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' }
 });

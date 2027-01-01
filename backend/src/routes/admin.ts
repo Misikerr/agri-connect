@@ -49,8 +49,26 @@ adminRouter.patch('/settings/commission', async (req: AuthenticatedRequest, res)
 });
 
 adminRouter.get('/users', async (req, res) => {
-  const filter = z.object({ role: z.enum(['farmer', 'buyer', 'transporter', 'admin']).optional(), accountStatus: z.enum(['pending', 'verified', 'suspended']).optional() }).parse(req.query);
-  const items = await User.find(filter).select('-passwordHash').sort({ createdAt: -1 }).limit(200).lean();
+  const { role, accountStatus, q } = z.object({
+    role: z.enum(['farmer', 'buyer', 'transporter', 'admin']).optional(),
+    accountStatus: z.enum(['pending', 'verified', 'suspended']).optional(),
+    q: z.string().trim().max(100).optional()
+  }).parse(req.query);
+  const query: Record<string, unknown> = {};
+  if (role) query.role = role;
+  if (accountStatus) query.accountStatus = accountStatus;
+  if (q) {
+    const regex = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    query.$or = [
+      { fullName: regex },
+      { phoneNumber: regex },
+      { email: regex },
+      { farmName: regex },
+      { businessName: regex },
+      { region: regex }
+    ];
+  }
+  const items = await User.find(query).select('-passwordHash').sort({ createdAt: -1 }).limit(200).lean();
   res.json({ items });
 });
 

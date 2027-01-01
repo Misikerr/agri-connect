@@ -13,6 +13,7 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { useCart } from '@/state/CartContext';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import type { ProductSummary } from '@/types/marketplace';
 import { colors, radius, spacing } from '@/theme/tokens';
@@ -29,6 +30,7 @@ export default function BuyerHome() {
 
 function BuyerDashboard() {
   const { user, signOut } = useSession();
+  const { t } = useLanguage();
   const cart = useCart();
   const [text, setText] = useState('');
   const [query, setQuery] = useState('');
@@ -54,8 +56,11 @@ function BuyerDashboard() {
   if (region.trim()) marketParams.set('region', region.trim());
   if (zone.trim()) marketParams.set('zone', zone.trim());
   const market = useResource<{
+    summary?: { activeListings: number; totalOrders90d: number; totalVolumeEtb90d: number };
     prices: Array<{ category: string; unit: string; averagePrice: number; lowestPrice: number; highestPrice: number; listingCount: number }>;
     demand: Array<{ category: string; unit: string; orderCount: number; quantity: number; estimatedNext30Days: number }>;
+    regionalBreakdown?: Array<{ region: string; listingCount: number; totalStock: number; averagePrice: number }>;
+    dailyTrend?: Array<{ date: string; orderCount: number; totalValue: number }>;
     note: string;
   }>(`/market/insights?${marketParams.toString()}`);
 
@@ -101,9 +106,9 @@ function BuyerDashboard() {
           Welcome back, {user?.fullName}
         </AppText>
         <PageTitle
-          eyebrow="B2B Marketplace"
-          title="Fresh farm supply"
-          subtitle="Source bulk produce directly from cooperatives and commercial farms."
+          eyebrow={t('marketplaceEyebrow')}
+          title={t('freshSupply')}
+          subtitle={t('buyerSubtitle')}
         />
       </View>
 
@@ -117,19 +122,19 @@ function BuyerDashboard() {
       <View style={styles.navStrip}>
         <Pressable onPress={() => router.push('/orders')} style={styles.navChip}>
           <Ionicons name="receipt-outline" size={16} color={colors.primary} />
-          <AppText variant="label" color={colors.primaryDark}>My orders</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{t('myOrders')}</AppText>
         </Pressable>
         <Pressable onPress={() => router.push('/messages')} style={styles.navChip}>
           <Ionicons name="chatbubble-outline" size={16} color={colors.primary} />
-          <AppText variant="label" color={colors.primaryDark}>Messages</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{t('messages')}</AppText>
         </Pressable>
         <Pressable onPress={() => router.push('/cart')} style={styles.navChip}>
           <Ionicons name="cart-outline" size={16} color={colors.primary} />
-          <AppText variant="label" color={colors.primaryDark}>Cart ({cart.count})</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{t('cart')} ({cart.count})</AppText>
         </Pressable>
         <Pressable onPress={() => router.push('/profile')} style={styles.navChip}>
           <Ionicons name="shield-checkmark-outline" size={16} color={colors.primary} />
-          <AppText variant="label" color={colors.primaryDark}>Profile</AppText>
+          <AppText variant="label" color={colors.primaryDark}>{t('profile')}</AppText>
         </Pressable>
       </View>
 
@@ -228,11 +233,25 @@ function BuyerDashboard() {
       </ScrollView>
 
       <PageTitle
-        title="Local market snapshot"
+        title={t('marketSnapshot')}
         subtitle="Price ranges across active listings and fulfilled orders."
       />
       {market.loading ? <ActivityIndicator color={colors.primary} /> : null}
       {market.error ? <Notice message={market.error} /> : null}
+      {market.data?.summary ? (
+        <View style={styles.analyticsRow}>
+          <SurfaceCard style={styles.analyticsKpi}>
+            <AppText variant="micro" color={colors.muted}>ACTIVE SUPPLY</AppText>
+            <AppText variant="title" color={colors.primaryDark}>{market.data.summary.activeListings} listings</AppText>
+          </SurfaceCard>
+          <SurfaceCard style={styles.analyticsKpi}>
+            <AppText variant="micro" color={colors.muted}>90D TRADE VOLUME</AppText>
+            <AppText variant="title" color={colors.primaryDark}>
+              {market.data.summary.totalVolumeEtb90d.toLocaleString()} ETB
+            </AppText>
+          </SurfaceCard>
+        </View>
+      ) : null}
       {market.data?.prices.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.marketStrip}>
           {market.data.prices.map(row => (
@@ -250,6 +269,30 @@ function BuyerDashboard() {
           ))}
         </ScrollView>
       ) : null}
+      {market.data?.regionalBreakdown?.length ? (
+        <SurfaceCard style={styles.regionalCard}>
+          <AppText variant="label" color={colors.primaryDark}>{t('regionalSupply')}</AppText>
+          {market.data.regionalBreakdown.slice(0, 4).map(row => {
+            const maxListings = Math.max(...market.data!.regionalBreakdown!.map(r => r.listingCount), 1);
+            const pct = Math.max(12, Math.round((row.listingCount / maxListings) * 100));
+            return (
+              <View key={row.region} style={styles.regionBarRow}>
+                <View style={styles.regionBarHead}>
+                  <AppText variant="caption" color={colors.textSecondary}>
+                    {row.region} ({row.listingCount} listings · {row.totalStock.toLocaleString()} units)
+                  </AppText>
+                  <AppText variant="caption" color={colors.primary}>
+                    {row.averagePrice.toLocaleString()} ETB avg
+                  </AppText>
+                </View>
+                <View style={styles.barTrack}>
+                  <View style={[styles.barFill, { width: `${pct}%` }]} />
+                </View>
+              </View>
+            );
+          })}
+        </SurfaceCard>
+      ) : null}
       {market.data?.demand.length ? (
         <AppText variant="caption" color={colors.muted}>
           30-day platform demand estimate:{' '}
@@ -265,7 +308,7 @@ function BuyerDashboard() {
       ) : null}
 
       <PageTitle
-        title="Available produce"
+        title={t('availableProduce')}
         subtitle={data?.items.length ? `${data.items.length} listing${data.items.length === 1 ? '' : 's'} found` : undefined}
         right={
           <Pressable onPress={reload} style={styles.refreshBtn}>
@@ -287,7 +330,7 @@ function BuyerDashboard() {
         ))}
       </View>
 
-      <PrimaryButton label="Sign out" variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
+      <PrimaryButton label={t('signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
     </AppScreen>
   );
 }
@@ -368,6 +411,13 @@ const styles = StyleSheet.create({
   categorySelected: { borderColor: colors.primary, backgroundColor: colors.primary },
   marketStrip: { gap: spacing.sm, paddingVertical: 2 },
   marketCard: { minWidth: 210, padding: spacing.md, gap: 4 },
+  analyticsRow: { flexDirection: 'row', gap: spacing.sm },
+  analyticsKpi: { flex: 1, padding: spacing.md, gap: 2 },
+  regionalCard: { padding: spacing.md, gap: spacing.sm },
+  regionBarRow: { gap: 4 },
+  regionBarHead: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm },
+  barTrack: { height: 7, borderRadius: radius.pill, backgroundColor: colors.surfaceMuted, overflow: 'hidden' },
+  barFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
   refreshBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 6 },
   productList: { gap: spacing.md }
 });

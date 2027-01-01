@@ -12,6 +12,7 @@ import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
+import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { confirmAction } from '@/utils/confirm';
 import { colors, radius, spacing } from '@/theme/tokens';
@@ -29,7 +30,19 @@ interface AdminOverview {
   pendingProducts: number;
   disputes: number;
 }
-interface UserRow { _id: string; fullName: string; phoneNumber: string; role: string; region?: string }
+interface UserRow {
+  _id: string;
+  fullName: string;
+  phoneNumber: string;
+  email?: string;
+  role: string;
+  accountStatus: string;
+  region?: string;
+  farmName?: string;
+  businessName?: string;
+  verificationDocUrl?: string;
+  verificationDocLabel?: string;
+}
 interface AdminProduct {
   _id: string;
   name: string;
@@ -94,13 +107,21 @@ export default function AdminHome() {
 
 function AdminDashboard() {
   const { signOut } = useSession();
+  const { t } = useLanguage();
   const [section, setSection] = useState<AdminSection>('all');
+  const [userSearch, setUserSearch] = useState('');
+  const [userStatusFilter, setUserStatusFilter] = useState<'pending' | 'all' | 'verified' | 'suspended'>('pending');
+  const [issuedResetInfo, setIssuedResetInfo] = useState('');
   const [refundReference, setRefundReference] = useState('');
   const [actionError, setActionError] = useState('');
   const [commissionPercent, setCommissionPercent] = useState('');
 
+  const userParams = new URLSearchParams();
+  if (userStatusFilter !== 'all') userParams.set('accountStatus', userStatusFilter);
+  if (userSearch.trim()) userParams.set('q', userSearch.trim());
+
   const overview = useResource<AdminOverview>('/admin/overview');
-  const users = useResource<{ items: UserRow[] }>('/admin/users?accountStatus=pending');
+  const users = useResource<{ items: UserRow[] }>(`/admin/users?${userParams.toString()}`);
   const products = useResource<{ items: AdminProduct[] }>('/admin/products?status=pending');
   const payments = useResource<{ items: AdminPayment[] }>('/admin/payments');
   const disputes = useResource<{ items: AdminDispute[] }>('/admin/disputes');
@@ -139,7 +160,7 @@ function AdminDashboard() {
 
   return (
     <AppScreen
-      headerTitle="Admin console"
+      headerTitle={t('adminConsole')}
       rightAction={
         <View style={styles.headerIcons}>
           <Pressable onPress={refresh} style={styles.iconBtn} accessibilityLabel="Refresh dashboard">
@@ -156,7 +177,7 @@ function AdminDashboard() {
     >
       <PageTitle
         eyebrow="Administration"
-        title="Platform overview"
+        title={t('platformOverview')}
         subtitle="Review verification, product moderation, payments, and disputes."
       />
 
@@ -252,44 +273,121 @@ function AdminDashboard() {
 
       {showSection('accounts') ? (
         <>
-          <PageTitle title="Account verification" />
+          <PageTitle title="Accounts & trust verification" subtitle="Search users, review documents, verify/suspend, or issue recovery codes." />
+          <SurfaceCard style={styles.card}>
+            <FormField
+              label="Search users"
+              value={userSearch}
+              onChangeText={setUserSearch}
+              placeholder="Name, phone, email, farm, region…"
+              icon="search-outline"
+            />
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabs}>
+              {(['pending', 'all', 'verified', 'suspended'] as const).map(statusKey => (
+                <Pressable
+                  key={statusKey}
+                  onPress={() => setUserStatusFilter(statusKey)}
+                  style={[styles.tab, userStatusFilter === statusKey && styles.tabActive]}
+                >
+                  <AppText
+                    variant="caption"
+                    color={userStatusFilter === statusKey ? colors.white : colors.textSecondary}
+                    style={styles.tabText}
+                  >
+                    {statusKey.toUpperCase()}
+                  </AppText>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </SurfaceCard>
+          {issuedResetInfo ? <Notice tone="info" message={issuedResetInfo} /> : null}
           {users.loading ? <ActivityIndicator color={colors.primary} /> : null}
           {users.error ? <Notice tone="error" message={users.error} /> : null}
           {!users.loading && !users.error && users.data && !users.data.items.length ? (
-            <Notice message="No accounts are waiting for verification." />
+            <Notice message="No matching accounts found." />
           ) : null}
-          {users.data?.items.map(user => (
-            <SurfaceCard key={user._id} style={styles.card}>
-              <AppText variant="title">{user.fullName}</AppText>
-              <AppText variant="caption" color={colors.muted}>
-                {user.role.toUpperCase()} · {user.phoneNumber} · {user.region || 'Region not set'}
-              </AppText>
-              <View style={styles.btnRow}>
-                <PrimaryButton
-                  label="Verify account"
-                  icon="checkmark-circle-outline"
-                  size="sm"
-                  style={styles.flexBtn}
-                  onPress={() => void action(`/admin/users/${user._id}/status`, { accountStatus: 'verified' })}
-                />
-                <PrimaryButton
-                  label="Suspend"
-                  variant="danger"
-                  size="sm"
-                  onPress={() =>
-                    confirmAction(
-                      'Suspend this account?',
-                      'Active orders and deliveries must be resolved first. The account will lose access to Agri Connect.',
-                      'Suspend',
-                      () => {
-                        void action(`/admin/users/${user._id}/status`, { accountStatus: 'suspended' });
+          {users.data?.items.map(user => {
+            const docUri = resolveMediaUrl(user.verificationDocUrl);
+            return (
+              <SurfaceCard key={user._id} style={styles.card}>
+                <View style={styles.userHead}>
+                  <AppText variant="title" style={styles.flexBtn}>{user.fullName}</AppText>
+                  <View style={styles.statusTag}>
+                    <AppText variant="micro" color={colors.primaryDark}>
+                      {user.accountStatus.toUpperCase()}
+                    </AppText>
+                  </View>
+                </View>
+                <AppText variant="caption" color={colors.muted}>
+                  {user.role.toUpperCase()} · {user.phoneNumber} · {user.region || 'Region not set'}
+                </AppText>
+                {user.farmName || user.businessName ? (
+                  <AppText variant="caption" color={colors.textSecondary}>
+                    {user.farmName || user.businessName}
+                  </AppText>
+                ) : null}
+                {docUri ? (
+                  <View style={styles.docBox}>
+                    <AppText variant="caption" color={colors.primaryDark}>
+                      Document: {user.verificationDocLabel || 'Verification attachment'}
+                    </AppText>
+                    <Image source={{ uri: docUri }} style={styles.docThumb} resizeMode="cover" />
+                  </View>
+                ) : null}
+                <View style={styles.btnRow}>
+                  {user.accountStatus !== 'verified' ? (
+                    <PrimaryButton
+                      label="Verify"
+                      icon="checkmark-circle-outline"
+                      size="sm"
+                      style={styles.flexBtn}
+                      onPress={() => void action(`/admin/users/${user._id}/status`, { accountStatus: 'verified' })}
+                    />
+                  ) : null}
+                  {user.role !== 'admin' && user.accountStatus !== 'suspended' ? (
+                    <PrimaryButton
+                      label="Suspend"
+                      variant="danger"
+                      size="sm"
+                      onPress={() =>
+                        confirmAction(
+                          'Suspend this account?',
+                          'Active orders and deliveries must be resolved first. The account will lose access to Agri Connect.',
+                          'Suspend',
+                          () => {
+                            void action(`/admin/users/${user._id}/status`, { accountStatus: 'suspended' });
+                          }
+                        )
                       }
-                    )
-                  }
-                />
-              </View>
-            </SurfaceCard>
-          ))}
+                    />
+                  ) : null}
+                  {user.role !== 'admin' ? (
+                    <PrimaryButton
+                      label="Reset PIN"
+                      variant="outline"
+                      size="sm"
+                      onPress={() => {
+                        setActionError('');
+                        setIssuedResetInfo('');
+                        void authenticatedRequest<{ resetCode: string; expiresInMinutes: number }>(
+                          `/admin/users/${user._id}/reset-code`,
+                          { method: 'POST' }
+                        )
+                          .then(res =>
+                            setIssuedResetInfo(
+                              `Recovery code for ${user.fullName} (${user.phoneNumber}): ${res.resetCode} (expires in ${res.expiresInMinutes} min).`
+                            )
+                          )
+                          .catch(reason =>
+                            setActionError(reason instanceof Error ? reason.message : 'Could not issue recovery code')
+                          );
+                      }}
+                    />
+                  ) : null}
+                </View>
+              </SurfaceCard>
+            );
+          })}
         </>
       ) : null}
 
@@ -598,8 +696,12 @@ const styles = StyleSheet.create({
   tabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   tabText: { fontWeight: '600' },
   card: { padding: spacing.md + 2, gap: spacing.sm },
-  btnRow: { flexDirection: 'row', gap: spacing.sm },
+  btnRow: { flexDirection: 'row', gap: spacing.sm, flexWrap: 'wrap' },
   flexBtn: { flex: 1 },
+  userHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  statusTag: { backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 10, paddingVertical: 3 },
+  docBox: { gap: 6 },
+  docThumb: { width: '100%', height: 140, borderRadius: radius.md, backgroundColor: colors.surfaceMuted },
   productRow: { flexDirection: 'row', gap: spacing.md, alignItems: 'center' },
   productThumb: { width: 64, height: 64, borderRadius: radius.md, backgroundColor: colors.surface },
   thumbPlaceholder: { alignItems: 'center', justifyContent: 'center' },

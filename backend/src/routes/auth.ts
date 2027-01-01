@@ -10,6 +10,17 @@ import { authenticate, type AuthenticatedRequest } from '../middleware/auth.js';
 
 export const authRouter = Router();
 
+const docRefSchema = z.string().trim().max(500).refine(value => {
+  if (!value) return true;
+  if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(value)) return true;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}, 'Document must be a valid upload path or http(s) URL');
+
 const registrationSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   phoneNumber: z.string().trim().min(7).max(24),
@@ -24,7 +35,9 @@ const registrationSchema = z.object({
   farmName: z.string().trim().max(120).optional(),
   vehicleType: z.string().trim().max(80).optional(),
   vehicleCapacity: z.coerce.number().positive().optional(),
-  operatingAreas: z.array(z.string().trim().max(100)).max(20).optional()
+  operatingAreas: z.array(z.string().trim().max(100)).max(20).optional(),
+  verificationDocUrl: docRefSchema.optional().or(z.literal('')),
+  verificationDocLabel: z.string().trim().max(120).optional()
 });
 
 const loginSchema = z.object({ login: z.string().trim().min(3), password: z.string().min(1).max(128) });
@@ -73,8 +86,8 @@ function getPhoneLookupCandidates(raw: string) {
   return [...candidates].filter(Boolean);
 }
 
-function serializeUser(user: { id?: unknown; _id?: unknown; fullName: string; phoneNumber: string; email?: string; role: string; accountStatus: string; region?: string; zone?: string; woreda?: string; address?: string; businessName?: string; farmName?: string; vehicleType?: string; vehicleCapacity?: number; operatingAreas?: string[] }) {
-  return { id: String(user.id || user._id), fullName: user.fullName, phoneNumber: user.phoneNumber, email: user.email, role: user.role, accountStatus: user.accountStatus, region: user.region, zone: user.zone, woreda: user.woreda, address: user.address, businessName: user.businessName, farmName: user.farmName, vehicleType: user.vehicleType, vehicleCapacity: user.vehicleCapacity, operatingAreas: user.operatingAreas };
+function serializeUser(user: { id?: unknown; _id?: unknown; fullName: string; phoneNumber: string; email?: string; role: string; accountStatus: string; region?: string; zone?: string; woreda?: string; address?: string; businessName?: string; farmName?: string; vehicleType?: string; vehicleCapacity?: number; operatingAreas?: string[]; verificationDocUrl?: string; verificationDocLabel?: string }) {
+  return { id: String(user.id || user._id), fullName: user.fullName, phoneNumber: user.phoneNumber, email: user.email, role: user.role, accountStatus: user.accountStatus, region: user.region, zone: user.zone, woreda: user.woreda, address: user.address, businessName: user.businessName, farmName: user.farmName, vehicleType: user.vehicleType, vehicleCapacity: user.vehicleCapacity, operatingAreas: user.operatingAreas, verificationDocUrl: user.verificationDocUrl, verificationDocLabel: user.verificationDocLabel };
 }
 
 function createAccessToken(user: { id?: unknown; _id?: unknown; role: string }) {
@@ -87,7 +100,7 @@ authRouter.post('/register', async (req, res) => {
   if (phoneNumber.length < 7) throw new HttpError(400, 'Enter a valid phone number');
   const passwordHash = await bcrypt.hash(data.password, 12);
   const accountStatus = config.AUTO_VERIFY_ACCOUNTS ? 'verified' : 'pending';
-  const user = await User.create({ ...data, phoneNumber, email: data.email || undefined, passwordHash, accountStatus });
+  const user = await User.create({ ...data, phoneNumber, email: data.email || undefined, verificationDocUrl: data.verificationDocUrl || undefined, passwordHash, accountStatus });
   res.status(201).json({ token: createAccessToken(user), user: serializeUser(user) });
 });
 
@@ -164,8 +177,8 @@ authRouter.get('/me', authenticate, async (req: AuthenticatedRequest, res) => {
 });
 
 authRouter.patch('/me', authenticate, async (req: AuthenticatedRequest, res) => {
-  const data = z.object({ fullName: z.string().trim().min(2).max(120).optional(), email: z.email().optional().or(z.literal('')), region: z.string().trim().max(100).optional(), zone: z.string().trim().max(100).optional(), woreda: z.string().trim().max(100).optional(), address: z.string().trim().max(500).optional(), farmName: z.string().trim().max(120).optional(), businessName: z.string().trim().max(120).optional(), vehicleType: z.string().trim().max(80).optional(), vehicleCapacity: z.coerce.number().positive().optional(), operatingAreas: z.array(z.string().trim().max(100)).max(20).optional() }).parse(req.body);
-  const user = await User.findByIdAndUpdate(req.user?.id, { ...data, email: data.email || undefined }, { new: true, runValidators: true });
+  const data = z.object({ fullName: z.string().trim().min(2).max(120).optional(), email: z.email().optional().or(z.literal('')), region: z.string().trim().max(100).optional(), zone: z.string().trim().max(100).optional(), woreda: z.string().trim().max(100).optional(), address: z.string().trim().max(500).optional(), farmName: z.string().trim().max(120).optional(), businessName: z.string().trim().max(120).optional(), vehicleType: z.string().trim().max(80).optional(), vehicleCapacity: z.coerce.number().positive().optional(), operatingAreas: z.array(z.string().trim().max(100)).max(20).optional(), verificationDocUrl: docRefSchema.optional().or(z.literal('')), verificationDocLabel: z.string().trim().max(120).optional() }).parse(req.body);
+  const user = await User.findByIdAndUpdate(req.user?.id, { ...data, email: data.email || undefined, verificationDocUrl: data.verificationDocUrl || undefined }, { new: true, runValidators: true });
   if (!user) throw new HttpError(404, 'Account not found');
   res.json({ user: serializeUser(user) });
 });
