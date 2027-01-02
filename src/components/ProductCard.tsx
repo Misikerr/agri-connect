@@ -5,11 +5,15 @@ import { SurfaceCard } from '@/components/SurfaceCard';
 import { resolveMediaUrl } from '@/services/api';
 import { useLanguage } from '@/state/LanguageContext';
 import type { ProductSummary } from '@/types/marketplace';
+import { getProductTransportMeta } from '@/utils/transport';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 export function ProductCard({ product, onPress }: { product: ProductSummary; onPress: () => void }) {
   const { t, tCategory } = useLanguage();
   const imageUri = resolveMediaUrl(product.imageUrls?.[0]);
+  const transport = getProductTransportMeta(product);
+  const minGoods = Math.round(product.minimumOrder * product.pricePerUnit * 100) / 100;
+  const minTotal = Math.round((minGoods + transport.buyerTransport) * 100) / 100;
 
   return (
     <Pressable
@@ -85,6 +89,22 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
             </View>
           </View>
 
+          <View style={styles.transportStrip}>
+            <View style={styles.metaChip}>
+              <Ionicons name="car-outline" size={14} color={colors.info} />
+              <AppText variant="caption" color={colors.info}>
+                {t('transportSummaryShort', {
+                  km: transport.distanceKm,
+                  rate: transport.ratePerKm,
+                  options: transport.options.join('% / ')
+                })}
+              </AppText>
+            </View>
+            <AppText variant="caption" color={colors.primaryDark}>
+              {t('buyerPaysLabel')} {transport.selectedPercent}% (+{transport.buyerTransport.toLocaleString()} {t('etb')}) · {t('totalYouPay')}: {minTotal.toLocaleString()}+ {t('etb')}
+            </AppText>
+          </View>
+
           <View style={styles.footer}>
             <View style={styles.farmerRow}>
               <Ionicons
@@ -150,6 +170,13 @@ const styles = StyleSheet.create({
   },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  transportStrip: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs + 2,
+    gap: 2
+  },
   footer: {
     borderTopWidth: 1,
     borderTopColor: colors.border,

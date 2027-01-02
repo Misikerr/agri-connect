@@ -13,6 +13,7 @@ import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { callPhoneNumber } from '@/utils/phone';
+import { getProductTransportMeta } from '@/utils/transport';
 import { useCart } from '@/state/CartContext';
 import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
@@ -46,6 +47,7 @@ function ProductDetail() {
   const [zone, setZone] = useState(user?.zone ?? '');
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('cash_on_delivery');
   const [paymentReference, setPaymentReference] = useState('');
+  const [selectedSharePercent, setSelectedSharePercent] = useState<number | undefined>(undefined);
   const [feedback, setFeedback] = useState('');
   const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('error');
   const [orderPlaced, setOrderPlaced] = useState(false);
@@ -56,6 +58,10 @@ function ProductDetail() {
   const activeImage = images[selectedImageIndex] ?? images[0];
   const numericQty = Number(quantity) || 0;
   const validQuantity = Boolean(product && numericQty >= product.minimumOrder && numericQty <= product.quantityAvailable);
+  const transportMeta = product ? getProductTransportMeta(product, selectedSharePercent) : null;
+  const effectiveQty = validQuantity ? numericQty : product?.minimumOrder ?? 0;
+  const goodsSubtotal = product ? Math.round(effectiveQty * product.pricePerUnit * 100) / 100 : 0;
+  const buyerTotalPayable = transportMeta ? Math.round((goodsSubtotal + transportMeta.buyerTransport) * 100) / 100 : goodsSubtotal;
 
   function adjustQty(delta: number) {
     if (!product) return;
@@ -93,6 +99,7 @@ function ProductDetail() {
           deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
           deliveryAddress: address.trim(),
+          buyerTransportPercent: transportMeta?.selectedPercent,
           paymentMethod,
           ...(paymentMethod === 'manual_transfer' && paymentReference.trim()
             ? { paymentReference: paymentReference.trim() }
@@ -271,12 +278,60 @@ function ProductDetail() {
               </Pressable>
             </View>
 
-            {validQuantity ? (
-              <View style={styles.totalRow}>
-                <AppText variant="label" color={colors.primaryDark}>{t('estimatedSubtotal')}</AppText>
-                <AppText variant="title" color={colors.primaryDark}>
-                  {(numericQty * product.pricePerUnit).toLocaleString()} {t('etb')}
+            {transportMeta ? (
+              <View style={styles.transportCard}>
+                <View style={styles.transportHead}>
+                  <AppText variant="label" color={colors.primaryDark}>
+                    {t('transportTermsTitle')}
+                  </AppText>
+                  <AppText variant="caption" color={colors.muted}>
+                    {transportMeta.distanceKm} km × {transportMeta.ratePerKm} {t('etb')}/km = {transportMeta.totalTransport.toLocaleString()} {t('etb')}
+                  </AppText>
+                </View>
+                <AppText variant="caption" color={colors.textSecondary}>
+                  {t('chooseTransportShare')}
                 </AppText>
+                <View style={styles.shareChips}>
+                  {transportMeta.options.map(pct => {
+                    const active = transportMeta.selectedPercent === pct;
+                    const fee = Math.round(transportMeta.totalTransport * (pct / 100));
+                    return (
+                      <Pressable
+                        key={pct}
+                        onPress={() => setSelectedSharePercent(pct)}
+                        style={[styles.shareChip, active && styles.shareChipActive]}
+                      >
+                        <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
+                          {pct}% (+{fee.toLocaleString()} {t('etb')})
+                        </AppText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <View style={styles.breakdownRow}>
+                  <AppText variant="caption" color={colors.textSecondary}>{t('goodsLabel')}</AppText>
+                  <AppText variant="label" color={colors.text}>{goodsSubtotal.toLocaleString()} {t('etb')}</AppText>
+                </View>
+                <View style={styles.breakdownRow}>
+                  <AppText variant="caption" color={colors.info}>
+                    {t('transportShareLabel', { percent: transportMeta.selectedPercent })}
+                  </AppText>
+                  <AppText variant="label" color={colors.info}>
+                    +{transportMeta.buyerTransport.toLocaleString()} {t('etb')}
+                  </AppText>
+                </View>
+                <View style={styles.totalRow}>
+                  <AppText variant="label" color={colors.primaryDark}>{t('totalYouPay')}</AppText>
+                  <AppText variant="title" color={colors.primaryDark}>
+                    {buyerTotalPayable.toLocaleString()} {t('etb')}
+                  </AppText>
+                </View>
+                <Pressable onPress={() => router.replace('/buyer')} style={styles.altLink}>
+                  <Ionicons name="swap-horizontal-outline" size={15} color={colors.primary} />
+                  <AppText variant="caption" color={colors.primary}>
+                    {t('compareOtherListings')}
+                  </AppText>
+                </Pressable>
               </View>
             ) : null}
 
@@ -287,7 +342,7 @@ function ProductDetail() {
                 disabled={!validQuantity}
                 style={styles.flexBtn}
                 onPress={() => {
-                  cart.addItem(product, Number(quantity));
+                  cart.addItem(product, Number(quantity), transportMeta?.selectedPercent);
                   setFeedbackTone('success');
                   setFeedback(t('addedToCartMsg', { qty: quantity, unit: product.unit, name: product.name }));
                 }}
@@ -460,5 +515,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center'
   },
-  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary }
+  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  transportCard: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    gap: spacing.xs + 2
+  },
+  transportHead: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 4 },
+  shareChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  shareChip: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 6
+  },
+  shareChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  altLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 }
 });

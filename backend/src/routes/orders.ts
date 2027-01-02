@@ -23,12 +23,17 @@ const createOrderSchema = z.object({
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
   deliveryAddress: z.string().trim().min(3).max(500),
+  buyerTransportPercent: z.coerce.number().min(0).max(100).optional(),
   paymentMethod: z.enum(['cash_on_delivery', 'manual_transfer']).default('cash_on_delivery'),
   paymentReference: z.string().trim().max(500).optional(),
   requestedDeliveryDate: z.coerce.date().optional()
 });
 const checkoutSchema = z.object({
-  items: z.array(z.object({ productId: z.string().regex(/^[a-f\d]{24}$/i), quantity: z.coerce.number().int().positive() })).min(1).max(30),
+  items: z.array(z.object({
+    productId: z.string().regex(/^[a-f\d]{24}$/i),
+    quantity: z.coerce.number().int().positive(),
+    buyerTransportPercent: z.coerce.number().min(0).max(100).optional()
+  })).min(1).max(30),
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
   deliveryAddress: z.string().trim().min(3).max(500),
@@ -36,6 +41,24 @@ const checkoutSchema = z.object({
   paymentReference: z.string().trim().max(500).optional(),
   requestedDeliveryDate: z.coerce.date().optional()
 }).refine(data => new Set(data.items.map(item => item.productId.toLowerCase())).size === data.items.length, 'Each product can appear only once in the cart');
+
+function resolveProductTransportForOrder(
+  product: { estimatedDistanceKm?: number; transportRatePerKm?: number; buyerTransportPercent?: number; transportShareOptions?: number[] },
+  requestedPercent?: number
+) {
+  const options = product.transportShareOptions?.length
+    ? product.transportShareOptions
+    : [product.buyerTransportPercent ?? 50, 75].filter((v, idx, arr) => arr.indexOf(v) === idx);
+  const chosenPercent = requestedPercent !== undefined ? Math.round(requestedPercent) : (product.buyerTransportPercent ?? options[0] ?? 50);
+  if (requestedPercent !== undefined && !options.includes(chosenPercent)) {
+    throw new HttpError(400, `Choose one of the offered buyer transport percentages (${options.join('%, ')}%)`);
+  }
+  return calculateTransportSplit({
+    distanceKm: product.estimatedDistanceKm ?? 80,
+    ratePerKm: product.transportRatePerKm ?? 18,
+    buyerTransportPercent: chosenPercent
+  });
+}
 
 ordersRouter.use(authenticate);
 
@@ -90,6 +113,8 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
   const commissionRate = await getCommissionRate();
   const subtotal = Math.round(data.quantity * product.pricePerUnit * 100) / 100;
   const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
+  const transportSplit = resolveProductTransportForOrder(product, data.buyerTransportPercent);
+  const payableAmount = Math.round((subtotal + transportSplit.buyerFee) * 100) / 100;
   const hasSubmittedProof = data.paymentMethod === 'manual_transfer' && Boolean(data.paymentReference && data.paymentReference.length >= 3);
   const order = await Order.create({
     buyer: req.user!.id,
@@ -108,6 +133,12 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
     deliveryZone: data.deliveryZone,
     deliveryAddress: data.deliveryAddress,
     requestedDeliveryDate: data.requestedDeliveryDate,
+    deliveryDistanceKm: transportSplit.distanceKm,
+    deliveryRatePerKm: transportSplit.ratePerKm,
+    deliveryFee: transportSplit.totalFee,
+    buyerTransportPercent: transportSplit.buyerPercent,
+    buyerTransportFee: transportSplit.buyerFee,
+    farmerTransportFee: transportSplit.farmerFee,
     status: 'requested',
     paymentMethod: data.paymentMethod,
     paymentStatus: hasSubmittedProof ? 'submitted' : 'unpaid'
@@ -117,7 +148,7 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
       order: order._id,
       buyer: req.user!.id,
       method: 'manual_transfer',
-      amount: subtotal,
+      amount: payableAmount,
       proofUrl: data.paymentReference,
       status: 'submitted'
     });
@@ -140,6 +171,8 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
       if (item.quantity > product.quantityAvailable) throw new HttpError(409, `${product.name}: requested quantity is greater than available stock`);
       const subtotal = Math.round(item.quantity * product.pricePerUnit * 100) / 100;
       const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
+      const transportSplit = resolveProductTransportForOrder(product, item.buyerTransportPercent);
+      const payableAmount = Math.round((subtotal + transportSplit.buyerFee) * 100) / 100;
       const created = await Order.create([{
         buyer: req.user!.id,
         farmer: product.farmer,
@@ -157,6 +190,12 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
         deliveryZone: data.deliveryZone,
         deliveryAddress: data.deliveryAddress,
         requestedDeliveryDate: data.requestedDeliveryDate,
+        deliveryDistanceKm: transportSplit.distanceKm,
+        deliveryRatePerKm: transportSplit.ratePerKm,
+        deliveryFee: transportSplit.totalFee,
+        buyerTransportPercent: transportSplit.buyerPercent,
+        buyerTransportFee: transportSplit.buyerFee,
+        farmerTransportFee: transportSplit.farmerFee,
         status: 'requested',
         paymentMethod: data.paymentMethod,
         paymentStatus: hasSubmittedProof ? 'submitted' : 'unpaid'
@@ -168,7 +207,7 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
           order: order._id,
           buyer: req.user!.id,
           method: 'manual_transfer',
-          amount: subtotal,
+          amount: payableAmount,
           proofUrl: data.paymentReference,
           status: 'submitted'
         }], withSession(session));

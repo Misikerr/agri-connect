@@ -121,6 +121,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Ziway',
     grade: 'Grade A',
+    estimatedDistanceKm: 160,
+    transportRatePerKm: 18,
+    buyerTransportPercent: 50,
+    transportShareOptions: [50, 75],
     imageUrls: [
       'https://commons.wikimedia.org/wiki/Special:FilePath/Tomato_je.jpg?width=800',
       'https://images.unsplash.com/photo-1466637574441-749b8f19452f?auto=format&fit=crop&w=900&q=80'
@@ -139,6 +143,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Ziway',
     grade: 'Export / Hotel Grade',
+    estimatedDistanceKm: 95,
+    transportRatePerKm: 20,
+    buyerTransportPercent: 50,
+    transportShareOptions: [25, 50, 75],
     imageUrls: [
       'https://commons.wikimedia.org/wiki/Special:FilePath/Red_onions.jpg?width=800',
       'https://images.unsplash.com/photo-1594756202469-9ff9799b2e4e?auto=format&fit=crop&w=900&q=80'
@@ -157,6 +165,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Ziway',
     grade: 'Grade A',
+    estimatedDistanceKm: 160,
+    transportRatePerKm: 18,
+    buyerTransportPercent: 75,
+    transportShareOptions: [50, 75],
     imageUrls: ['https://commons.wikimedia.org/wiki/Special:FilePath/Avocado_with_cross_section_edit.jpg?width=800']
   },
   {
@@ -172,6 +184,10 @@ const demoProducts = [
     zone: 'Gedeo',
     woreda: 'Yirgacheffe',
     grade: 'Grade 1',
+    estimatedDistanceKm: 400,
+    transportRatePerKm: 22,
+    buyerTransportPercent: 50,
+    transportShareOptions: [50, 75],
     imageUrls: [
       'https://images.unsplash.com/photo-1414808549009-35951c724e9f?auto=format&fit=crop&w=900&q=80',
       'https://commons.wikimedia.org/wiki/Special:FilePath/Roasted_coffee_beans.jpg?width=800'
@@ -190,6 +206,10 @@ const demoProducts = [
     zone: 'Gedeo',
     woreda: 'Yirgacheffe',
     grade: 'Grade A',
+    estimatedDistanceKm: 380,
+    transportRatePerKm: 18,
+    buyerTransportPercent: 50,
+    transportShareOptions: [50, 75, 100],
     imageUrls: ['https://commons.wikimedia.org/wiki/Special:FilePath/Mangos_-_single_and_halved.jpg?width=800']
   },
   {
@@ -205,6 +225,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Bishoftu',
     grade: 'First Grade Cleaned',
+    estimatedDistanceKm: 55,
+    transportRatePerKm: 16,
+    buyerTransportPercent: 50,
+    transportShareOptions: [25, 50],
     imageUrls: ['https://commons.wikimedia.org/wiki/Special:FilePath/Teff_pluim_Eragrostis_tef.jpg?width=800']
   },
   {
@@ -220,6 +244,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Bishoftu',
     grade: 'Milling Grade',
+    estimatedDistanceKm: 55,
+    transportRatePerKm: 16,
+    buyerTransportPercent: 75,
+    transportShareOptions: [50, 75],
     imageUrls: ['https://images.unsplash.com/photo-1507662228758-08d030c4820b?auto=format&fit=crop&w=900&q=80']
   },
   {
@@ -235,6 +263,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Bishoftu',
     grade: 'Grade A',
+    estimatedDistanceKm: 55,
+    transportRatePerKm: 16,
+    buyerTransportPercent: 50,
+    transportShareOptions: [50, 75],
     imageUrls: ['https://commons.wikimedia.org/wiki/Special:FilePath/Potatoes.jpg?width=800']
   },
   {
@@ -250,6 +282,10 @@ const demoProducts = [
     zone: 'East Shewa',
     woreda: 'Bishoftu',
     grade: 'Sorted Grade A',
+    estimatedDistanceKm: 55,
+    transportRatePerKm: 16,
+    buyerTransportPercent: 50,
+    transportShareOptions: [50, 75],
     imageUrls: ['https://commons.wikimedia.org/wiki/Special:FilePath/3_types_of_lentil.jpg?width=800']
   }
 ];

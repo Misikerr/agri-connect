@@ -11,6 +11,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
+import { getProductTransportMeta } from '@/utils/transport';
 import { useCart } from '@/state/CartContext';
 import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
@@ -53,7 +54,11 @@ function CartContents() {
       const result = await authenticatedRequest<{ items: Array<{ _id: string }> }>('/orders/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          items: cart.items.map(item => ({ productId: item.product._id, quantity: item.quantity })),
+          items: cart.items.map(item => ({
+            productId: item.product._id,
+            quantity: item.quantity,
+            buyerTransportPercent: item.buyerTransportPercent
+          })),
           deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
           deliveryAddress: address.trim(),
@@ -91,8 +96,11 @@ function CartContents() {
         <Notice message={t('cartEmpty')} />
       ) : null}
 
-      {cart.items.map(({ product, quantity }) => {
+      {cart.items.map(({ product, quantity, buyerTransportPercent }) => {
         const thumbUri = resolveMediaUrl(product.imageUrls?.[0]);
+        const transportMeta = getProductTransportMeta(product, buyerTransportPercent);
+        const goodsCost = Math.round(quantity * product.pricePerUnit * 100) / 100;
+        const itemTotal = Math.round((goodsCost + transportMeta.buyerTransport) * 100) / 100;
         return (
           <SurfaceCard key={product._id} style={styles.itemCard}>
             <View style={styles.itemTop}>
@@ -109,7 +117,7 @@ function CartContents() {
                   {product.pricePerUnit.toLocaleString()} {t('etb')} / {product.unit} · {product.farmer?.farmName || product.farmer?.fullName}
                 </AppText>
                 <AppText variant="label" color={colors.primaryDark}>
-                  {(quantity * product.pricePerUnit).toLocaleString()} {t('etb')}
+                  {t('goodsLabel')}: {goodsCost.toLocaleString()} {t('etb')} + {t('transportShareLabel', { percent: transportMeta.selectedPercent })}: {transportMeta.buyerTransport.toLocaleString()} {t('etb')} = {itemTotal.toLocaleString()} {t('etb')}
                 </AppText>
               </View>
               <Pressable
@@ -120,6 +128,29 @@ function CartContents() {
               >
                 <Ionicons name="trash-outline" size={18} color={colors.danger} />
               </Pressable>
+            </View>
+
+            <View style={styles.shareBox}>
+              <AppText variant="caption" color={colors.textSecondary}>
+                {t('chooseTransportShare')} ({transportMeta.distanceKm} km × {transportMeta.ratePerKm} {t('etb')}/km)
+              </AppText>
+              <View style={styles.shareChips}>
+                {transportMeta.options.map(pct => {
+                  const active = transportMeta.selectedPercent === pct;
+                  const fee = Math.round(transportMeta.totalTransport * (pct / 100));
+                  return (
+                    <Pressable
+                      key={pct}
+                      onPress={() => cart.setTransportPercent(product._id, pct)}
+                      style={[styles.shareChip, active && styles.shareChipActive]}
+                    >
+                      <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
+                        {pct}% (+{fee.toLocaleString()} {t('etb')})
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </View>
             </View>
 
             <View style={styles.stepperBar}>
@@ -158,9 +189,21 @@ function CartContents() {
         <>
           <SurfaceCard variant="tinted">
             <View style={styles.summaryRow}>
-              <AppText variant="label" color={colors.primaryDark}>{t('orderSubtotal')}</AppText>
-              <AppText variant="heading" color={colors.primaryDark}>
+              <AppText variant="caption" color={colors.textSecondary}>{t('goodsLabel')}</AppText>
+              <AppText variant="label" color={colors.primaryDark}>
                 {cart.subtotal.toLocaleString()} {t('etb')}
+              </AppText>
+            </View>
+            <View style={styles.summaryRow}>
+              <AppText variant="caption" color={colors.info}>{t('buyerPaysLabel')}</AppText>
+              <AppText variant="label" color={colors.info}>
+                +{cart.transportTotal.toLocaleString()} {t('etb')}
+              </AppText>
+            </View>
+            <View style={styles.summaryRow}>
+              <AppText variant="label" color={colors.primaryDark}>{t('totalYouPay')}</AppText>
+              <AppText variant="heading" color={colors.primaryDark}>
+                {cart.totalPayable.toLocaleString()} {t('etb')}
               </AppText>
             </View>
             <AppText variant="caption" color={colors.textSecondary}>
@@ -283,5 +326,21 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.surfaceMuted
   },
-  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary }
+  payOptionActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  shareBox: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: radius.sm,
+    padding: spacing.sm,
+    gap: 6
+  },
+  shareChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  shareChip: {
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.white,
+    paddingHorizontal: spacing.sm + 2,
+    paddingVertical: 4
+  },
+  shareChipActive: { backgroundColor: colors.primary, borderColor: colors.primary }
 });

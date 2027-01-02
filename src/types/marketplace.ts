@@ -23,6 +23,10 @@ export interface ProductSummary {
   region: string;
   grade?: string;
   imageUrls: string[];
+  estimatedDistanceKm?: number;
+  transportRatePerKm?: number;
+  buyerTransportPercent?: number;
+  transportShareOptions?: number[];
   status?: 'pending' | 'active' | 'rejected' | 'draft';
   farmer: FarmerSummary;
 }

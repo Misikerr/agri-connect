@@ -17,6 +17,7 @@ import { colors, radius, spacing } from '@/theme/tokens';
 
 const quickCategories = ['Vegetables', 'Fruits', 'Grains', 'Legumes', 'Dairy', 'Coffee & Spices'];
 const quickUnits = ['kg', 'quintal', 'crate', 'liter', 'piece'];
+const transportSharePresets = [25, 50, 75, 100];
 
 export default function NewProductScreen() {
   return (
@@ -43,8 +44,11 @@ function NewProductForm() {
     region: user?.region ?? '',
     zone: user?.zone ?? '',
     woreda: user?.woreda ?? '',
-    grade: ''
+    grade: '',
+    estimatedDistanceKm: '80',
+    transportRatePerKm: '18'
   });
+  const [shareOptions, setShareOptions] = useState<number[]>([50, 75]);
   const [imageUrls, setImageUrls] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
@@ -71,6 +75,9 @@ function NewProductForm() {
         woreda?: string;
         grade?: string;
         imageUrls?: string[];
+        estimatedDistanceKm?: number;
+        transportRatePerKm?: number;
+        transportShareOptions?: number[];
       };
     }>(`/products/mine/${editId}`)
       .then(({ item }) => {
@@ -86,8 +93,13 @@ function NewProductForm() {
           region: item.region,
           zone: item.zone ?? '',
           woreda: item.woreda ?? '',
-          grade: item.grade ?? ''
+          grade: item.grade ?? '',
+          estimatedDistanceKm: String(item.estimatedDistanceKm ?? 80),
+          transportRatePerKm: String(item.transportRatePerKm ?? 18)
         });
+        if (item.transportShareOptions?.length) {
+          setShareOptions(item.transportShareOptions);
+        }
         setImageUrls(item.imageUrls ?? []);
       })
       .catch(reason => {
@@ -116,7 +128,11 @@ function NewProductForm() {
           imageUrls,
           pricePerUnit: Number(values.pricePerUnit),
           quantityAvailable: Number(values.quantityAvailable),
-          minimumOrder: Number(values.minimumOrder)
+          minimumOrder: Number(values.minimumOrder),
+          estimatedDistanceKm: Number(values.estimatedDistanceKm) || 0,
+          transportRatePerKm: Number(values.transportRatePerKm) || 0,
+          buyerTransportPercent: shareOptions[0] ?? 50,
+          transportShareOptions: shareOptions
         })
       });
       setSuccess(
@@ -143,6 +159,17 @@ function NewProductForm() {
       setBusy(false);
     }
   }
+
+  function toggleShareOption(pct: number) {
+    setShareOptions(prev => {
+      if (prev.includes(pct)) {
+        return prev.length > 1 ? prev.filter(item => item !== pct) : prev;
+      }
+      return [...prev, pct].sort((a, b) => a - b);
+    });
+  }
+
+  const estTransportTotal = Math.round((Number(values.estimatedDistanceKm) || 0) * (Number(values.transportRatePerKm) || 0) * 100) / 100;
 
   const canSubmit =
     !busy &&
@@ -277,6 +304,53 @@ function NewProductForm() {
             />
           </View>
         </View>
+      </SurfaceCard>
+
+      <SurfaceCard>
+        <AppText variant="title">{t('transportTermsTitle')}</AppText>
+        <View style={styles.row}>
+          <View style={styles.half}>
+            <FormField
+              label={t('defaultDistanceLabel')}
+              value={values.estimatedDistanceKm}
+              onChangeText={field('estimatedDistanceKm')}
+              keyboardType="decimal-pad"
+              placeholder="80"
+              icon="navigate-outline"
+            />
+          </View>
+          <View style={styles.half}>
+            <FormField
+              label={t('ratePerKmLabel')}
+              value={values.transportRatePerKm}
+              onChangeText={field('transportRatePerKm')}
+              keyboardType="decimal-pad"
+              placeholder="18"
+              icon="cash-outline"
+            />
+          </View>
+        </View>
+        <View style={styles.chipSection}>
+          <AppText variant="label" color={colors.textSecondary}>{t('buyerShareOptionsLabel')}</AppText>
+          <View style={styles.chips}>
+            {transportSharePresets.map(pct => {
+              const active = shareOptions.includes(pct);
+              return (
+                <Pressable key={pct} onPress={() => toggleShareOption(pct)} style={[styles.chip, active && styles.chipActive]}>
+                  <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
+                    {pct}%
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+        <AppText variant="caption" color={colors.primaryDark}>
+          {t('totalTransportExtra')}: {estTransportTotal.toLocaleString()} {t('etb')} ·{' '}
+          {shareOptions
+            .map(pct => `${pct}% = ${Math.round(estTransportTotal * (pct / 100)).toLocaleString()} ${t('etb')}`)
+            .join(' · ')}
+        </AppText>
       </SurfaceCard>
 
       <SurfaceCard>
