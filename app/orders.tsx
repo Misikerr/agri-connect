@@ -115,6 +115,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
   const participant = user?.role === 'buyer' || user?.role === 'farmer';
   const active = ['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status);
+  const assignedTransporter = order.delivery?.transporter ?? order.transporter;
 
   const orderWeightKg =
     order.weightKg && order.weightKg > 0
@@ -241,7 +242,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
         </View>
       ) : null}
 
-      {order.delivery?.transporter ? (
+      {assignedTransporter ? (
         <View style={styles.transporterCard}>
           <View style={styles.pinRow}>
             <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
@@ -250,9 +251,9 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             </AppText>
           </View>
           <AppText variant="caption" color={colors.textSecondary}>
-            {order.delivery.transporter.fullName}
-            {order.delivery.transporter.vehicleType ? ` · ${order.delivery.transporter.vehicleType}` : ''}
-            {order.delivery.transporter.phoneNumber ? ` · ${order.delivery.transporter.phoneNumber}` : ''}
+            {assignedTransporter.fullName}
+            {assignedTransporter.vehicleType ? ` · ${assignedTransporter.vehicleType}` : ''}
+            {assignedTransporter.phoneNumber ? ` · ${assignedTransporter.phoneNumber}` : ''}
           </AppText>
         </View>
       ) : null}
@@ -269,8 +270,8 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             <Ionicons name="car-outline" size={15} color={colors.muted} />
             <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
               {t('transportLabel')}: {tStatus(order.delivery.status)}
-              {order.delivery.transporter
-                ? ` · ${order.delivery.transporter.fullName}${order.delivery.transporter.phoneNumber ? ` (${order.delivery.transporter.phoneNumber})` : ''}`
+              {assignedTransporter
+                ? ` · ${assignedTransporter.fullName}${assignedTransporter.phoneNumber ? ` (${assignedTransporter.phoneNumber})` : ''}`
                 : ''}
               {(order.deliveryFee ?? order.delivery.offeredFee ?? 0) > 0
                 ? ` · ${t('deliveryFeeLabel')}: ${(order.deliveryFee ?? order.delivery.offeredFee ?? 0).toLocaleString()} ${t('etb')}`
@@ -327,14 +328,14 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
               )
             }
           />
-          {order.delivery?.transporter?.phoneNumber ? (
+          {assignedTransporter?.phoneNumber ? (
             <PrimaryButton
               label={t('callTransporter')}
               icon="car-outline"
               variant="outline"
               size="sm"
               style={styles.flexBtn}
-              onPress={() => void callPhoneNumber(order.delivery?.transporter?.phoneNumber, 'transporter')}
+              onPress={() => void callPhoneNumber(assignedTransporter.phoneNumber, 'transporter')}
             />
           ) : null}
         </View>

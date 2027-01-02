@@ -73,4 +73,5 @@ export interface OrderSummary {
   createdAt: string;
   buyer: FarmerSummary;
   farmer: FarmerSummary;
+  transporter?: FarmerSummary;
 }

@@ -15,6 +15,8 @@ import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { confirmAction } from '@/utils/confirm';
+import { callPhoneNumber } from '@/utils/phone';
+import { computeOrderWeightKg } from '@/utils/transport';
 import type { OrderSummary, ProductSummary } from '@/types/marketplace';
 import { colors, radius, spacing } from '@/theme/tokens';
 
@@ -37,6 +39,8 @@ function FarmerDashboard() {
   const { user, signOut } = useSession();
   const { t, tStatus, tCategory } = useLanguage();
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const [listingOrderId, setListingOrderId] = useState<string | null>(null);
   const products = useResource<{ items: ProductSummary[] }>('/products/mine');
   const orders = useResource<{ items: OrderSummary[] }>('/orders');
   const market = useResource<{
@@ -124,6 +128,7 @@ function FarmerDashboard() {
         />
       ) : null}
       {actionError ? <Notice tone="error" message={actionError} /> : null}
+      {actionSuccess ? <Notice tone="success" message={actionSuccess} /> : null}
 
       <View style={styles.kpiRow}>
         <SurfaceCard style={styles.kpiCard}>
@@ -318,7 +323,18 @@ function FarmerDashboard() {
       {!orders.loading && !orders.error && !orders.data?.items.length ? (
         <Notice message={t('noFarmerOrdersYet')} />
       ) : null}
-      {orders.data?.items.slice(0, 5).map(order => (
+      {orders.data?.items.slice(0, 10).map(order => {
+        const assignedTransporter = order.delivery?.transporter ?? order.transporter;
+        const orderWeightKg =
+          order.weightKg && order.weightKg > 0
+            ? order.weightKg
+            : computeOrderWeightKg(order.quantity, order.unit);
+        const orderKm = order.deliveryDistanceKm ?? order.delivery?.distanceKm ?? 0;
+        const orderRate = order.deliveryRatePerKm ?? order.delivery?.ratePerKm ?? 0;
+        const orderTransport = order.deliveryFee ?? order.delivery?.offeredFee ?? 0;
+        const orderBuyerPct = order.buyerTransportPercent ?? order.delivery?.buyerSharePercent ?? 50;
+        const readyToOneTapList = orderKm >= 50 && orderRate > 0;
+        return (
         <SurfaceCard key={order._id} style={styles.orderRowCard}>
           <Pressable onPress={() => router.push('/orders')} style={styles.orderRowTop}>
             <AppText variant="label" style={styles.productTitle}>
@@ -327,9 +343,14 @@ function FarmerDashboard() {
             <StatusBadge status={order.status} />
           </Pressable>
           <AppText variant="caption" color={colors.muted}>
-            {order.quantity} {order.unit} · {order.subtotal.toLocaleString()} {t('etb')} ·{' '}
+            {order.quantity} {order.unit} ({orderWeightKg} kg) · {order.subtotal.toLocaleString()} {t('etb')} ·{' '}
             {order.paymentMethod === 'manual_transfer' ? t('bankManualTransfer') : t('cashOnDelivery')}
           </AppText>
+          {orderTransport > 0 || orderKm > 0 ? (
+            <AppText variant="caption" color={colors.info}>
+              {t('totalTransportExtra')}: {orderTransport.toLocaleString()} {t('etb')} ({orderKm} km) · {t('buyerPaysLabel')} {orderBuyerPct}% / {t('farmerPaysLabel')} {100 - orderBuyerPct}%
+            </AppText>
+          ) : null}
           {order.commissionAmount !== undefined && order.farmerEarnings !== undefined ? (
             <AppText variant="caption" color={colors.primaryDark}>
               {t('yourNetCommission', {
@@ -340,8 +361,18 @@ function FarmerDashboard() {
             </AppText>
           ) : null}
           <AppText variant="caption" color={colors.textSecondary}>
-            {t('buyerPrefix')}: {order.buyer?.fullName || t('buyerPrefix')} · {order.deliveryRegion}
+            {t('buyerPrefix')}: {order.buyer?.fullName || t('buyerPrefix')} · {order.deliveryAddress}, {order.deliveryRegion}
           </AppText>
+          {assignedTransporter ? (
+            <View style={styles.transporterStrip}>
+              <Ionicons name="car-outline" size={15} color={colors.primaryDark} />
+              <AppText variant="caption" color={colors.primaryDark} style={styles.flexBtn}>
+                {t('transporterAgreedBanner')}: {assignedTransporter.fullName}
+                {assignedTransporter.vehicleType ? ` · ${assignedTransporter.vehicleType}` : ''}
+                {assignedTransporter.phoneNumber ? ` · ${assignedTransporter.phoneNumber}` : ''}
+              </AppText>
+            </View>
+          ) : null}
           {order.status === 'requested' ? (
             <View style={styles.productActions}>
               <PrimaryButton
@@ -351,6 +382,7 @@ function FarmerDashboard() {
                 style={styles.flexBtn}
                 onPress={() => {
                   setActionError('');
+                  setActionSuccess('');
                   void authenticatedRequest(`/orders/${order._id}/decision`, {
                     method: 'PATCH',
                     body: JSON.stringify({ decision: 'accept' })
@@ -371,6 +403,7 @@ function FarmerDashboard() {
                 onPress={() =>
                   confirmAction(t('reject'), order.productName, t('reject'), () => {
                     setActionError('');
+                    setActionSuccess('');
                     void authenticatedRequest(`/orders/${order._id}/decision`, {
                       method: 'PATCH',
                       body: JSON.stringify({ decision: 'reject' })
@@ -384,8 +417,83 @@ function FarmerDashboard() {
               />
             </View>
           ) : null}
+          {order.status === 'accepted' || order.status === 'processing' ? (
+            <View style={styles.productActions}>
+              <PrimaryButton
+                label={t('listPickupJobBtn')}
+                icon="cube-outline"
+                size="sm"
+                style={styles.flexBtn}
+                loading={listingOrderId === order._id}
+                disabled={listingOrderId === order._id}
+                onPress={() => {
+                  if (!readyToOneTapList) {
+                    router.push('/orders');
+                    return;
+                  }
+                  setActionError('');
+                  setActionSuccess('');
+                  setListingOrderId(order._id);
+                  void authenticatedRequest(`/orders/${order._id}/status`, {
+                    method: 'PATCH',
+                    body: JSON.stringify({
+                      status: 'ready_for_pickup',
+                      distanceKm: orderKm,
+                      ratePerKm: orderRate,
+                      buyerTransportPercent: orderBuyerPct
+                    })
+                  })
+                    .then(() => {
+                      setActionSuccess(`${order.productName}: ${t('listPickupJobBtn')}`);
+                      orders.reload();
+                    })
+                    .catch(reason =>
+                      setActionError(reason instanceof Error ? reason.message : 'Pickup job could not be listed')
+                    )
+                    .finally(() => setListingOrderId(null));
+                }}
+              />
+              <PrimaryButton
+                label={t('orders')}
+                icon="options-outline"
+                variant="outline"
+                size="sm"
+                onPress={() => router.push('/orders')}
+              />
+            </View>
+          ) : null}
+          <View style={styles.orderContactRow}>
+            <PrimaryButton
+              label={t('messages')}
+              icon="chatbubble-outline"
+              variant="secondary"
+              size="sm"
+              style={styles.contactBtn}
+              onPress={() => router.push(`/messages/${order._id}`)}
+            />
+            {order.buyer?.phoneNumber ? (
+              <PrimaryButton
+                label={t('callBuyer')}
+                icon="call-outline"
+                variant="outline"
+                size="sm"
+                style={styles.contactBtn}
+                onPress={() => void callPhoneNumber(order.buyer?.phoneNumber, 'buyer')}
+              />
+            ) : null}
+            {assignedTransporter?.phoneNumber ? (
+              <PrimaryButton
+                label={t('callTransporter')}
+                icon="car-outline"
+                variant="outline"
+                size="sm"
+                style={styles.contactBtn}
+                onPress={() => void callPhoneNumber(assignedTransporter.phoneNumber, 'transporter')}
+              />
+            ) : null}
+          </View>
         </SurfaceCard>
-      ))}
+      );})}
 
       <PrimaryButton label={t('signOut')} variant="ghost" icon="log-out-outline" onPress={() => void signOut()} />
     </AppScreen>
@@ -464,8 +572,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm + 2,
     paddingVertical: 6
   },
-  productActions: { flexDirection: 'row', gap: spacing.sm },
-  flexBtn: { flex: 1 },
-  orderRowCard: { padding: spacing.md, gap: spacing.xs },
-  orderRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm }
+  productActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  flexBtn: { flex: 1, minWidth: 130 },
+  orderRowCard: { padding: spacing.md, gap: spacing.xs + 2 },
+  orderRowTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  transporterStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.successSoft,
+    borderRadius: radius.sm,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6
+  },
+  orderContactRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs, paddingTop: 2 },
+  contactBtn: { flex: 1, minWidth: 115 }
 });
