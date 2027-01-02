@@ -19,6 +19,7 @@ import { colors, radius, spacing } from '@/theme/tokens';
 
 interface DeliveryInfo {
   _id: string;
+  isClosed?: boolean;
   pickupAddress: string;
   dropoffAddress: string;
   region: string;
@@ -148,6 +149,7 @@ function TransporterDashboard() {
   }
 
   const activeMineCount = mine.data?.items.filter(d => ['assigned', 'picked_up', 'in_transit'].includes(d.status)).length ?? 0;
+  const openAvailableCount = available.data?.items.filter(d => !d.isClosed && d.status === 'available').length ?? 0;
 
   return (
     <AppScreen
@@ -184,14 +186,11 @@ function TransporterDashboard() {
           message={t('pendingTransporterNotice')}
         />
       ) : null}
-      {!user?.region && !user?.operatingAreas?.length ? (
-        <Notice message={t('setServiceRegionNotice')} />
-      ) : null}
 
       <View style={styles.kpiRow}>
         <SurfaceCard style={styles.kpiCard}>
           <AppText variant="caption" color={colors.muted}>{t('availableDeliveries')}</AppText>
-          <AppText variant="heading" color={colors.primary}>{available.data?.items.length ?? 0}</AppText>
+          <AppText variant="heading" color={colors.primary}>{openAvailableCount}</AppText>
         </SurfaceCard>
         <SurfaceCard style={styles.kpiCard}>
           <AppText variant="caption" color={colors.muted}>{t('activeRuns')}</AppText>
@@ -228,6 +227,7 @@ function TransporterDashboard() {
         <Notice message={t('noDeliveriesAvailable')} />
       ) : null}
       {available.data?.items.map(delivery => {
+        const isClosed = Boolean(delivery.isClosed || delivery.status !== 'available');
         const km = delivery.distanceKm ?? delivery.order.deliveryDistanceKm ?? 0;
         const rate = delivery.ratePerKm ?? delivery.order.deliveryRatePerKm ?? 0;
         const totalFee = delivery.offeredFee ?? delivery.order.deliveryFee ?? 0;
@@ -235,10 +235,19 @@ function TransporterDashboard() {
         const buyerFee = delivery.buyerTransportFee ?? delivery.order.buyerTransportFee ?? 0;
         const farmerFee = delivery.farmerTransportFee ?? delivery.order.farmerTransportFee ?? 0;
         return (
-        <SurfaceCard key={delivery._id} style={styles.card}>
-          <AppText variant="title">
-            {delivery.order.productName} · {delivery.order.quantity} {delivery.order.unit}
-          </AppText>
+        <SurfaceCard key={delivery._id} style={[styles.card, isClosed && styles.closedCard]}>
+          <View style={styles.mineTop}>
+            <AppText variant="title" style={styles.flexBtn}>
+              {delivery.order.productName} · {delivery.order.quantity} {delivery.order.unit}
+            </AppText>
+            {isClosed ? (
+              <View style={styles.closedBadge}>
+                <AppText variant="micro" color={colors.danger}>
+                  {t('closedBadge')}
+                </AppText>
+              </View>
+            ) : null}
+          </View>
           <View style={styles.routeBox}>
             <View style={styles.routeLine}>
               <Ionicons name="ellipse" size={10} color={colors.primary} />
@@ -271,50 +280,56 @@ function TransporterDashboard() {
             </View>
           ) : null}
           <AppText variant="caption" color={colors.muted}>
-            {t('farmerPrefix')}: {delivery.farmer?.farmName || delivery.farmer?.fullName}
+            {t('farmerPrefix')}: {delivery.farmer?.farmName || delivery.farmer?.fullName} · {delivery.region}
           </AppText>
-          <FormField
-            label={t('quoteDeliveryFee')}
-            value={feeInputs[delivery._id] ?? (totalFee ? String(totalFee) : '')}
-            onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
-            keyboardType="numeric"
-            placeholder="2500"
-            icon="cash-outline"
-          />
-          <View style={styles.cardActions}>
-            <PrimaryButton
-              label={t('mapsBtn')}
-              icon="map-outline"
-              variant="outline"
-              size="sm"
-              style={styles.halfBtn}
-              onPress={() => void openRoute(delivery)}
-            />
-            <PrimaryButton
-              label={t('callFarm')}
-              icon="call-outline"
-              variant="outline"
-              size="sm"
-              style={styles.halfBtn}
-              onPress={() => void callPhoneNumber(delivery.farmer?.phoneNumber, 'farmer')}
-            />
-          </View>
-          <PrimaryButton
-            label={t('acceptDelivery')}
-            icon="checkmark-circle-outline"
-            loading={claimingId === delivery._id}
-            disabled={user?.accountStatus !== 'verified' || claimingId === delivery._id}
-            onPress={() =>
-              void claim(delivery).catch(reason =>
-                setActionError(reason instanceof Error ? reason.message : 'Delivery could not be claimed')
-              )
-            }
-          />
-          {user?.accountStatus !== 'verified' ? (
-            <AppText variant="caption" color={colors.danger}>
-              {t('verifyTransporterFirst')}
-            </AppText>
-          ) : null}
+          {isClosed ? (
+            <Notice tone="info" message={t('closedDeliveryNotice')} />
+          ) : (
+            <>
+              <FormField
+                label={t('quoteDeliveryFee')}
+                value={feeInputs[delivery._id] ?? (totalFee ? String(totalFee) : '')}
+                onChangeText={val => setFeeInputs(prev => ({ ...prev, [delivery._id]: val }))}
+                keyboardType="numeric"
+                placeholder="2500"
+                icon="cash-outline"
+              />
+              <View style={styles.cardActions}>
+                <PrimaryButton
+                  label={t('mapsBtn')}
+                  icon="map-outline"
+                  variant="outline"
+                  size="sm"
+                  style={styles.halfBtn}
+                  onPress={() => void openRoute(delivery)}
+                />
+                <PrimaryButton
+                  label={t('callFarm')}
+                  icon="call-outline"
+                  variant="outline"
+                  size="sm"
+                  style={styles.halfBtn}
+                  onPress={() => void callPhoneNumber(delivery.farmer?.phoneNumber, 'farmer')}
+                />
+              </View>
+              <PrimaryButton
+                label={t('acceptDelivery')}
+                icon="checkmark-circle-outline"
+                loading={claimingId === delivery._id}
+                disabled={user?.accountStatus !== 'verified' || claimingId === delivery._id}
+                onPress={() =>
+                  void claim(delivery).catch(reason =>
+                    setActionError(reason instanceof Error ? reason.message : 'Delivery could not be claimed')
+                  )
+                }
+              />
+              {user?.accountStatus !== 'verified' ? (
+                <AppText variant="caption" color={colors.danger}>
+                  {t('verifyTransporterFirst')}
+                </AppText>
+              ) : null}
+            </>
+          )}
         </SurfaceCard>
       );})}
 
@@ -526,5 +541,12 @@ const styles = StyleSheet.create({
   progressDot: { width: 10, height: 10, borderRadius: radius.pill, backgroundColor: colors.borderStrong },
   progressDotActive: { backgroundColor: colors.primary },
   progressLine: { flex: 1, height: 2, backgroundColor: colors.border },
-  progressLineActive: { backgroundColor: colors.primary }
+  progressLineActive: { backgroundColor: colors.primary },
+  closedCard: { opacity: 0.78 },
+  closedBadge: {
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4
+  }
 });

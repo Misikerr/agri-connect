@@ -15,11 +15,39 @@ export const deliveriesRouter = Router();
 deliveriesRouter.use(authenticate);
 
 deliveriesRouter.get('/available', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
-  const transporter = await User.findById(req.user?.id).select('region operatingAreas').lean();
-  const regions = [...new Set([transporter?.region, ...(transporter?.operatingAreas ?? [])].filter((area): area is string => Boolean(area?.trim())))];
-  if (!regions.length) { res.json({ items: [] }); return; }
-  const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const items = await Delivery.find({ status: 'available', region: { $in: regions.map(region => new RegExp(`^${escapeRegex(region)}$`, 'i')) } }).sort({ createdAt: 1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion requestedDeliveryDate buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const rawItems = await Delivery.find({
+    $or: [
+      { status: 'available' },
+      { status: { $in: ['assigned', 'picked_up', 'in_transit'] }, transporter: { $ne: req.user?.id } }
+    ]
+  })
+    .sort({ createdAt: -1 })
+    .limit(100)
+    .populate({
+      path: 'order',
+      select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion requestedDeliveryDate buyer',
+      populate: { path: 'buyer', select: 'fullName phoneNumber businessName' }
+    })
+    .populate('farmer', 'fullName phoneNumber farmName')
+    .lean();
+
+  const items = rawItems.map(item => {
+    const isClosed = item.status !== 'available';
+    if (!isClosed) return { ...item, isClosed: false };
+    const orderObj = item.order as unknown as Record<string, unknown> | undefined;
+    const buyerObj = orderObj?.buyer as Record<string, unknown> | undefined;
+    const farmerObj = item.farmer as unknown as Record<string, unknown> | undefined;
+    return {
+      ...item,
+      isClosed: true,
+      order: orderObj
+        ? { ...orderObj, buyer: buyerObj ? { fullName: buyerObj.fullName, businessName: buyerObj.businessName } : undefined }
+        : orderObj,
+      farmer: farmerObj ? { fullName: farmerObj.fullName, farmName: farmerObj.farmName } : farmerObj
+    };
+  });
+
+  items.sort((a, b) => Number(a.isClosed) - Number(b.isClosed));
   res.json({ items });
 });
 

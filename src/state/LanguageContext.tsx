@@ -276,6 +276,8 @@ const en = {
   stepInTransit: 'In Transit',
   stepDelivered: 'Delivered',
   transportPayoutLabel: 'Transport payout',
+  closedBadge: 'CLOSED',
+  closedDeliveryNotice: 'Closed · Already accepted by another transporter.',
 
   // Transporter Screen
   transporterDispatch: 'Transporter dispatch',
@@ -647,6 +649,8 @@ const am: Record<TranslationKey, string> = {
   stepInTransit: 'በጉዞ ላይ',
   stepDelivered: 'ደርሷል',
   transportPayoutLabel: 'የትራንስፖርት ክፍያ',
+  closedBadge: 'ተዘግቷል',
+  closedDeliveryNotice: 'ተዘግቷል · ይህ ስራ በሌላ አጓጓዥ ተወስዷል።',
 
   transporterDispatch: 'የትራንስፖርት ስራ',
   pendingTransporterNotice: 'መለያዎ ማረጋገጫ እየጠበቀ ነው። መንጃ ፈቃድዎን በመገለጫ ላይ ይጫኑ።',
@@ -1012,6 +1016,8 @@ const om: Record<TranslationKey, string> = {
   stepInTransit: 'Imala irra',
   stepDelivered: 'Gaheera',
   transportPayoutLabel: 'Kaffaltii geejjibaa',
+  closedBadge: 'CUFAME',
+  closedDeliveryNotice: 'Cufame · Geejjibaa biraatiin fudhatameera.',
 
   transporterDispatch: 'Tajaajila geejjibaa',
   pendingTransporterNotice: 'Herregni keessan mirkaneessa eeggachaa jira. Hayyama keessan Piroofaayilii irratti fe’aa.',

@@ -291,13 +291,10 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
       `Your ${order.productName} order is listed for transporter pickup.${feeDetails}${issuedPin ? ` Your 4-digit handover PIN is ${issuedPin}.` : ''}`,
       order.id
     );
-    const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regionPattern = new RegExp(`^${escapeRegex(order.deliveryRegion)}$`, 'i');
     const matchingTransporters = await User.find({
       role: 'transporter',
-      accountStatus: 'verified',
-      $or: [{ region: regionPattern }, { operatingAreas: regionPattern }]
-    }).select('_id').limit(25).lean();
+      accountStatus: 'verified'
+    }).select('_id').limit(100).lean();
     await Promise.all(
       matchingTransporters.map(transporter =>
         notifyUser(
