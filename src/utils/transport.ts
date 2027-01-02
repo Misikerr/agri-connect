@@ -43,7 +43,7 @@ const ETHIOPIAN_HUBS: HubPoint[] = [
   { keywords: ['hawassa', 'sidama'], lat: 7.062, lng: 38.476 },
   { keywords: ['addis ababa', 'bole', 'akaki', 'kality', 'merkato', 'piassa'], lat: 9.019, lng: 38.752 },
   { keywords: ['shashemene', 'west arsi'], lat: 7.2, lng: 38.6 },
-  { keywords: ['arba minch', 'gamo'], lat: 6.033, lng: 37.55 },
+  { keywords: ['arba minch', 'arbaminch', 'gamo'], lat: 6.033, lng: 37.55 },
   { keywords: ['jimma'], lat: 7.673, lng: 36.834 },
   { keywords: ['bahir dar', 'amhara'], lat: 11.574, lng: 37.361 },
   { keywords: ['gondar'], lat: 12.6, lng: 37.466 },

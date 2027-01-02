@@ -305,8 +305,10 @@ const styles = StyleSheet.create({
   },
   stepperBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.xs,
     borderTopWidth: 1,
     borderTopColor: colors.border,
     paddingTop: spacing.sm
@@ -322,11 +324,12 @@ const styles = StyleSheet.create({
   },
   stepBtnDisabled: { opacity: 0.4 },
   stepQty: { minWidth: 68, textAlign: 'center' },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   successBox: { gap: spacing.sm },
-  payMethods: { flexDirection: 'row', gap: spacing.sm },
+  payMethods: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   payOption: {
     flex: 1,
+    minWidth: 135,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

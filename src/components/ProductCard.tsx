@@ -90,7 +90,7 @@ export function ProductCard({ product, onPress }: { product: ProductSummary; onP
           <View style={styles.transportStrip}>
             <View style={styles.metaChip}>
               <Ionicons name="car-outline" size={14} color={colors.info} />
-              <AppText variant="caption" color={colors.info}>
+              <AppText variant="caption" color={colors.info} style={styles.chipText}>
                 {t('listingTransportBadge', {
                   rate: transport.ratePerKm,
                   buyerPct: transport.buyerPercent,
@@ -165,6 +165,7 @@ const styles = StyleSheet.create({
   },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  chipText: { flex: 1, flexShrink: 1 },
   transportStrip: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.sm,

@@ -73,6 +73,11 @@ function ProductDetail() {
     setDistanceKm(String(estimatedCorridorKm));
   }, [product?._id, estimatedCorridorKm, distanceTouched]);
 
+  useEffect(() => {
+    if (!product) return;
+    setQuantity(prev => (prev ? prev : String(product.minimumOrder)));
+  }, [product?._id, product?.minimumOrder]);
+
   const parsedDistanceKm = Number(distanceKm) || 0;
   const distanceValid = parsedDistanceKm >= minAllowedKm;
   const effectiveQty = validQuantity ? numericQty : product?.minimumOrder ?? 0;
@@ -344,19 +349,24 @@ function ProductDetail() {
                   ) : null}
                 </View>
                 <View style={styles.breakdownRow}>
-                  <AppText variant="caption" color={colors.textSecondary}>{t('goodsLabel')}</AppText>
+                  <AppText variant="caption" color={colors.textSecondary} style={styles.rowLabel}>{t('goodsLabel')}</AppText>
                   <AppText variant="label" color={colors.text}>{goodsSubtotal.toLocaleString()} {t('etb')}</AppText>
                 </View>
-                <View style={styles.breakdownRow}>
+                <View style={styles.breakdownBlock}>
+                  <View style={styles.breakdownRow}>
+                    <AppText variant="caption" color={colors.muted} style={styles.rowLabel}>
+                      {t('totalTransportExtra')}
+                    </AppText>
+                    <AppText variant="label" color={colors.muted}>
+                      {transportMeta.totalTransport.toLocaleString()} {t('etb')}
+                    </AppText>
+                  </View>
                   <AppText variant="caption" color={colors.muted}>
-                    {t('totalTransportExtra')} ({orderWeightKg} kg · {parsedDistanceKm} km × {transportMeta.ratePerKm} {t('etb')}/100kg·km)
-                  </AppText>
-                  <AppText variant="caption" color={colors.muted}>
-                    {transportMeta.totalTransport.toLocaleString()} {t('etb')}
+                    {orderWeightKg} kg · {parsedDistanceKm} km × {transportMeta.ratePerKm} {t('etb')}/100kg·km
                   </AppText>
                 </View>
                 <View style={styles.breakdownRow}>
-                  <AppText variant="caption" color={colors.info}>
+                  <AppText variant="caption" color={colors.info} style={styles.rowLabel}>
                     {t('transportShareLabel', { percent: transportMeta.buyerPercent })}
                   </AppText>
                   <AppText variant="label" color={colors.info}>
@@ -364,14 +374,14 @@ function ProductDetail() {
                   </AppText>
                 </View>
                 <View style={styles.totalRow}>
-                  <AppText variant="label" color={colors.primaryDark}>{t('totalYouPay')}</AppText>
+                  <AppText variant="label" color={colors.primaryDark} style={styles.rowLabel}>{t('totalYouPay')}</AppText>
                   <AppText variant="title" color={colors.primaryDark}>
                     {buyerTotalPayable.toLocaleString()} {t('etb')}
                   </AppText>
                 </View>
                 <Pressable onPress={() => router.replace('/buyer')} style={styles.altLink}>
                   <Ionicons name="swap-horizontal-outline" size={15} color={colors.primary} />
-                  <AppText variant="caption" color={colors.primary}>
+                  <AppText variant="caption" color={colors.primary} style={styles.rowLabel}>
                     {t('compareOtherListings')}
                   </AppText>
                 </Pressable>
@@ -539,17 +549,20 @@ const styles = StyleSheet.create({
   qtyFieldWrap: { flex: 1 },
   totalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.sm,
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: spacing.md
   },
-  cartButtons: { flexDirection: 'row', gap: spacing.sm },
-  flexBtn: { flex: 1 },
-  payMethods: { flexDirection: 'row', gap: spacing.sm },
+  cartButtons: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  flexBtn: { flex: 1, minWidth: 130 },
+  payMethods: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   payOption: {
     flex: 1,
+    minWidth: 130,
     paddingVertical: 10,
     paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
@@ -576,7 +589,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6
   },
   shareChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  corridorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
-  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  corridorRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
+  breakdownBlock: { gap: 2 },
+  breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: spacing.sm },
+  rowLabel: { flex: 1, flexShrink: 1 },
   altLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 }
 });
