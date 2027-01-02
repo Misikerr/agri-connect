@@ -45,9 +45,13 @@ export default function MessageThreadsPage() {
                   <StatusBadge status={order.status} />
                 </View>
                 <AppText variant="caption" color={colors.muted}>
-                  {user?.role === 'buyer'
-                    ? `${t('farmerPrefix')}: ${order.farmer?.farmName || order.farmer?.fullName}`
-                    : `${t('buyerPrefix')}: ${order.buyer?.fullName}`}
+                  {user?.role === 'transporter'
+                    ? `${t('farmerPrefix')}: ${order.farmer?.farmName || order.farmer?.fullName} · ${t('buyerPrefix')}: ${order.buyer?.fullName}`
+                    : `${
+                        user?.role === 'buyer'
+                          ? `${t('farmerPrefix')}: ${order.farmer?.farmName || order.farmer?.fullName}`
+                          : `${t('buyerPrefix')}: ${order.buyer?.fullName}`
+                      }${order.delivery?.transporter ? ` · ${t('transporterPrefix')}: ${order.delivery.transporter.fullName}` : ''}`}
                 </AppText>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />

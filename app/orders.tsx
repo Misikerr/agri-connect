@@ -101,7 +101,11 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
-  const [offeredDeliveryFee, setOfferedDeliveryFee] = useState(order.deliveryFee ? String(order.deliveryFee) : '');
+  const [distanceKm, setDistanceKm] = useState(order.deliveryDistanceKm ? String(order.deliveryDistanceKm) : '');
+  const [ratePerKm, setRatePerKm] = useState(order.deliveryRatePerKm ? String(order.deliveryRatePerKm) : '18');
+  const [buyerPercent, setBuyerPercent] = useState(
+    order.buyerTransportPercent !== undefined ? String(order.buyerTransportPercent) : '50'
+  );
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>(
     order.paymentMethod ?? 'manual_transfer'
   );
@@ -113,6 +117,26 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
   const participant = user?.role === 'buyer' || user?.role === 'farmer';
   const active = ['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status);
+
+  const orderDistanceKm = order.deliveryDistanceKm ?? order.delivery?.distanceKm ?? 0;
+  const orderRatePerKm = order.deliveryRatePerKm ?? order.delivery?.ratePerKm ?? 0;
+  const orderTotalTransport = order.deliveryFee ?? order.delivery?.offeredFee ?? 0;
+  const orderBuyerPercent = order.buyerTransportPercent ?? order.delivery?.buyerSharePercent ?? 50;
+  const orderFarmerPercent = Math.round((100 - orderBuyerPercent) * 10) / 10;
+  const orderBuyerShare =
+    order.buyerTransportFee ?? order.delivery?.buyerTransportFee ?? Math.round(orderTotalTransport * (orderBuyerPercent / 100) * 100) / 100;
+  const orderFarmerShare =
+    order.farmerTransportFee ?? order.delivery?.farmerTransportFee ?? Math.round((orderTotalTransport - orderBuyerShare) * 100) / 100;
+  const buyerTotalPayable = Math.round((order.subtotal + orderBuyerShare) * 100) / 100;
+
+  const parsedKm = Number(distanceKm) || 0;
+  const parsedRate = Number(ratePerKm) || 0;
+  const parsedBuyerPct = Math.min(100, Math.max(0, Number(buyerPercent) || 0));
+  const parsedFarmerPct = Math.round((100 - parsedBuyerPct) * 10) / 10;
+  const draftTransportTotal = Math.round(Math.max(0, parsedKm) * Math.max(0, parsedRate) * 100) / 100;
+  const draftBuyerShare = Math.round(draftTransportTotal * (parsedBuyerPct / 100) * 100) / 100;
+  const draftFarmerShare = Math.round((draftTransportTotal - draftBuyerShare) * 100) / 100;
+  const validTransportQuote = parsedKm > 0 && parsedRate > 0;
 
   async function act(path: string, method = 'POST', body?: unknown) {
     setBusy(true);
@@ -147,6 +171,14 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <AppText variant="micro" color={colors.muted}>{t('totalLabel')}</AppText>
           <AppText variant="label" color={colors.primaryDark}>{order.subtotal.toLocaleString()} {t('etb')}</AppText>
         </View>
+        {orderTotalTransport > 0 ? (
+          <View style={styles.summaryCell}>
+            <AppText variant="micro" color={colors.muted}>{t('totalPayableLabel')}</AppText>
+            <AppText variant="label" color={colors.primary}>
+              {buyerTotalPayable.toLocaleString()} {t('etb')}
+            </AppText>
+          </View>
+        ) : null}
         <View style={styles.summaryCell}>
           <AppText variant="micro" color={colors.muted}>{t('paymentLabel')}</AppText>
           <AppText variant="label" style={styles.cap}>
@@ -172,12 +204,58 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
                 {user?.role === 'farmer' ? t('yourShareLabel') : t('farmerShareLabel')}
               </AppText>
               <AppText variant="label" color={colors.primary}>
-                {(order.farmerEarnings ?? 0).toLocaleString()} {t('etb')}
+                {Math.max(0, Math.round(((order.farmerEarnings ?? 0) - orderFarmerShare) * 100) / 100).toLocaleString()} {t('etb')}
               </AppText>
             </View>
           </>
         ) : null}
       </View>
+
+      {orderTotalTransport > 0 ? (
+        <View style={styles.splitCard}>
+          <View style={styles.splitHead}>
+            <View style={styles.pinRow}>
+              <Ionicons name="navigate-outline" size={16} color={colors.info} />
+              <AppText variant="label" color={colors.primaryDark}>
+                {t('totalTransportExtra')}: {orderTotalTransport.toLocaleString()} {t('etb')}
+              </AppText>
+            </View>
+            {orderDistanceKm > 0 && orderRatePerKm > 0 ? (
+              <AppText variant="caption" color={colors.muted}>
+                {orderDistanceKm} km × {orderRatePerKm} {t('etb')}/km
+              </AppText>
+            ) : null}
+          </View>
+          <View style={styles.splitBar}>
+            <View style={[styles.splitBarBuyer, { flex: Math.max(orderBuyerPercent, 1) }]} />
+            <View style={[styles.splitBarFarmer, { flex: Math.max(orderFarmerPercent, 1) }]} />
+          </View>
+          <View style={styles.splitLegend}>
+            <AppText variant="caption" color={colors.info}>
+              {t('buyerPaysLabel')} ({orderBuyerPercent}%): +{orderBuyerShare.toLocaleString()} {t('etb')}
+            </AppText>
+            <AppText variant="caption" color={colors.primaryDark}>
+              {t('farmerPaysLabel')} ({orderFarmerPercent}%): -{orderFarmerShare.toLocaleString()} {t('etb')}
+            </AppText>
+          </View>
+        </View>
+      ) : null}
+
+      {order.delivery?.transporter ? (
+        <View style={styles.transporterCard}>
+          <View style={styles.pinRow}>
+            <Ionicons name="checkmark-circle" size={18} color={colors.primary} />
+            <AppText variant="label" color={colors.primaryDark}>
+              {t('transporterAgreedBanner')}
+            </AppText>
+          </View>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {order.delivery.transporter.fullName}
+            {order.delivery.transporter.vehicleType ? ` · ${order.delivery.transporter.vehicleType}` : ''}
+            {order.delivery.transporter.phoneNumber ? ` · ${order.delivery.transporter.phoneNumber}` : ''}
+          </AppText>
+        </View>
+      ) : null}
 
       <View style={styles.infoRows}>
         <View style={styles.infoLine}>
@@ -191,7 +269,9 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             <Ionicons name="car-outline" size={15} color={colors.muted} />
             <AppText variant="caption" color={colors.textSecondary} style={styles.infoText}>
               {t('transportLabel')}: {tStatus(order.delivery.status)}
-              {order.delivery.transporter ? ` · ${order.delivery.transporter.fullName}` : ''}
+              {order.delivery.transporter
+                ? ` · ${order.delivery.transporter.fullName}${order.delivery.transporter.phoneNumber ? ` (${order.delivery.transporter.phoneNumber})` : ''}`
+                : ''}
               {(order.deliveryFee ?? order.delivery.offeredFee ?? 0) > 0
                 ? ` · ${t('deliveryFeeLabel')}: ${(order.deliveryFee ?? order.delivery.offeredFee ?? 0).toLocaleString()} ${t('etb')}`
                 : ''}
@@ -247,6 +327,16 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
               )
             }
           />
+          {order.delivery?.transporter?.phoneNumber ? (
+            <PrimaryButton
+              label={t('callTransporter')}
+              icon="car-outline"
+              variant="outline"
+              size="sm"
+              style={styles.flexBtn}
+              onPress={() => void callPhoneNumber(order.delivery?.transporter?.phoneNumber, 'transporter')}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -297,23 +387,88 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
       {user?.role === 'farmer' && (order.status === 'accepted' || order.status === 'processing') ? (
         <View style={styles.sectionBox}>
+          <AppText variant="label" color={colors.primaryDark}>
+            {t('transportCostSplitTitle')}
+          </AppText>
+          <View style={styles.kmRow}>
+            <View style={styles.halfField}>
+              <FormField
+                label={t('distanceKmLabel')}
+                value={distanceKm}
+                onChangeText={setDistanceKm}
+                keyboardType="decimal-pad"
+                placeholder="95"
+                icon="navigate-outline"
+              />
+            </View>
+            <View style={styles.halfField}>
+              <FormField
+                label={t('ratePerKmLabel')}
+                value={ratePerKm}
+                onChangeText={setRatePerKm}
+                keyboardType="decimal-pad"
+                placeholder="18"
+                icon="cash-outline"
+              />
+            </View>
+          </View>
           <FormField
-            label={t('suggestedDeliveryFee')}
-            value={offeredDeliveryFee}
-            onChangeText={setOfferedDeliveryFee}
+            label={`${t('buyerSharePercentLabel')} · ${t('farmerPaysLabel')}: ${parsedFarmerPct}%`}
+            value={buyerPercent}
+            onChangeText={setBuyerPercent}
             keyboardType="numeric"
-            placeholder="0"
-            icon="car-outline"
+            placeholder="50"
           />
+          <View style={styles.percentChips}>
+            {[25, 50, 75, 100].map(pct => {
+              const selected = Math.round(parsedBuyerPct) === pct;
+              return (
+                <Pressable
+                  key={pct}
+                  onPress={() => setBuyerPercent(String(pct))}
+                  style={[styles.pctChip, selected && styles.pctChipActive]}
+                >
+                  <AppText variant="caption" color={selected ? colors.white : colors.primaryDark}>
+                    {t('buyerPaysLabel')} {pct}%
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <View style={styles.splitCard}>
+            <AppText variant="label" color={colors.primaryDark}>
+              {t('totalTransportExtra')}: {draftTransportTotal.toLocaleString()} {t('etb')}
+            </AppText>
+            <View style={styles.splitBar}>
+              <View style={[styles.splitBarBuyer, { flex: Math.max(parsedBuyerPct, 1) }]} />
+              <View style={[styles.splitBarFarmer, { flex: Math.max(parsedFarmerPct, 1) }]} />
+            </View>
+            <View style={styles.splitLegend}>
+              <AppText variant="caption" color={colors.info}>
+                {t('buyerPaysLabel')} ({parsedBuyerPct}%): +{draftBuyerShare.toLocaleString()} {t('etb')}
+              </AppText>
+              <AppText variant="caption" color={colors.primaryDark}>
+                {t('farmerPaysLabel')} ({parsedFarmerPct}%): -{draftFarmerShare.toLocaleString()} {t('etb')}
+              </AppText>
+            </View>
+          </View>
+
           <PrimaryButton
-            label={t('markReadyForPickup')}
+            label={t('listPickupJobBtn')}
             icon="cube-outline"
-            disabled={busy}
+            disabled={busy || !validTransportQuote}
             onPress={() => {
-              const feeNum = offeredDeliveryFee.trim() ? Number(offeredDeliveryFee) : undefined;
+              if (!validTransportQuote) {
+                setFeedbackTone('error');
+                setFeedback(t('enterDistanceRateError'));
+                return;
+              }
               void act(`/orders/${order._id}/status`, 'PATCH', {
                 status: 'ready_for_pickup',
-                ...(feeNum !== undefined && Number.isFinite(feeNum) && feeNum >= 0 ? { deliveryFee: feeNum } : {})
+                distanceKm: parsedKm,
+                ratePerKm: parsedRate,
+                buyerTransportPercent: parsedBuyerPct
               });
             }}
           />
@@ -529,8 +684,41 @@ const styles = StyleSheet.create({
   infoRows: { gap: 4 },
   infoLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   infoText: { flex: 1 },
-  btnRow: { flexDirection: 'row', gap: spacing.sm },
-  flexBtn: { flex: 1 },
+  btnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  flexBtn: { flex: 1, minWidth: 125 },
+  kmRow: { flexDirection: 'row', gap: spacing.sm },
+  halfField: { flex: 1 },
+  percentChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
+  pctChip: {
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.white,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm + 4,
+    paddingVertical: 5
+  },
+  pctChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  splitCard: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: spacing.sm + 2,
+    gap: 6
+  },
+  splitHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
+  splitBar: { flexDirection: 'row', height: 8, borderRadius: radius.pill, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
+  splitBarBuyer: { backgroundColor: colors.info },
+  splitBarFarmer: { backgroundColor: colors.primary },
+  splitLegend: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 },
+  transporterCard: {
+    backgroundColor: colors.successSoft,
+    borderWidth: 1,
+    borderColor: colors.surfaceStrong,
+    borderRadius: radius.md,
+    padding: spacing.sm + 2,
+    gap: 3
+  },
   sectionBox: {
     backgroundColor: colors.surfaceMuted,
     borderRadius: radius.md,

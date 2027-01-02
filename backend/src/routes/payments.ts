@@ -21,10 +21,11 @@ paymentsRouter.post('/orders/:orderId', authorize('buyer'), async (req: Authenti
     if (data.method === 'cash_on_delivery' && order.status !== 'delivered') throw new HttpError(409, 'Cash-on-delivery can be recorded after delivery is confirmed');
     const previous = await Payment.findOne({ order: order.id }).session(session ?? null);
     if (previous && previous.status !== 'rejected') throw new HttpError(409, 'A payment record for this order is already being reviewed or settled');
+    const payableAmount = Math.round((order.subtotal + (order.buyerTransportFee ?? 0)) * 100) / 100;
     let savedPayment;
     if (previous) {
       previous.method = data.method;
-      previous.amount = order.subtotal;
+      previous.amount = payableAmount;
       previous.proofUrl = data.proofUrl;
       previous.status = 'submitted';
       previous.reviewerNote = undefined;
@@ -35,7 +36,7 @@ paymentsRouter.post('/orders/:orderId', authorize('buyer'), async (req: Authenti
       previous.refundedAt = undefined;
       savedPayment = await previous.save(withSession(session));
     } else {
-      const created = await Payment.create([{ order: order.id, buyer: req.user!.id, method: data.method, amount: order.subtotal, proofUrl: data.proofUrl, status: 'submitted' }], withSession(session));
+      const created = await Payment.create([{ order: order.id, buyer: req.user!.id, method: data.method, amount: payableAmount, proofUrl: data.proofUrl, status: 'submitted' }], withSession(session));
       savedPayment = created[0];
       if (!savedPayment) throw new HttpError(500, 'The payment record could not be created');
     }

@@ -336,6 +336,7 @@ if (shouldReset) {
     paymentStatus: 'unpaid'
   });
 
+  const readyPinHash = await bcrypt.hash('4829', 8);
   const readyOrder = await Order.create({
     buyer: buyer2._id,
     farmer: farmer1._id,
@@ -349,6 +350,13 @@ if (shouldReset) {
     deliveryRegion: 'Oromia',
     deliveryZone: 'East Shewa',
     deliveryAddress: buyer2.address!,
+    deliveryDistanceKm: 95,
+    deliveryRatePerKm: 20,
+    deliveryFee: 1900,
+    buyerTransportPercent: 60,
+    buyerTransportFee: 1140,
+    farmerTransportFee: 760,
+    handoverPin: '4829',
     status: 'ready_for_pickup',
     paymentStatus: 'unpaid'
   });
@@ -359,6 +367,14 @@ if (shouldReset) {
     pickupAddress: farmer1.address!,
     dropoffAddress: readyOrder.deliveryAddress,
     region: readyOrder.deliveryRegion,
+    distanceKm: 95,
+    ratePerKm: 20,
+    offeredFee: 1900,
+    buyerSharePercent: 60,
+    buyerTransportFee: 1140,
+    farmerTransportFee: 760,
+    feeStatus: 'offered',
+    handoverPinHash: readyPinHash,
     status: 'available'
   });
 

@@ -24,7 +24,12 @@ export interface OrderRecord {
   status: OrderStatus;
   paymentMethod?: PreferredPaymentMethod;
   paymentStatus: PaymentStatus;
+  deliveryDistanceKm?: number;
+  deliveryRatePerKm?: number;
   deliveryFee?: number;
+  buyerTransportPercent?: number;
+  buyerTransportFee?: number;
+  farmerTransportFee?: number;
   handoverPin?: string;
   transporter?: Types.ObjectId;
   disputeReason?: string;
@@ -52,7 +57,12 @@ const orderSchema = new Schema<OrderRecord>({
   status: { type: String, enum: ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'completed', 'rejected', 'cancelled', 'disputed'], default: 'requested', index: true },
   paymentMethod: { type: String, enum: ['cash_on_delivery', 'manual_transfer'], default: 'cash_on_delivery' },
   paymentStatus: { type: String, enum: ['unpaid', 'submitted', 'verified', 'refunded'], default: 'unpaid' },
+  deliveryDistanceKm: { type: Number, min: 0, default: 0 },
+  deliveryRatePerKm: { type: Number, min: 0, default: 0 },
   deliveryFee: { type: Number, min: 0, default: 0 },
+  buyerTransportPercent: { type: Number, min: 0, max: 100, default: 50 },
+  buyerTransportFee: { type: Number, min: 0, default: 0 },
+  farmerTransportFee: { type: Number, min: 0, default: 0 },
   handoverPin: { type: String, select: false },
   transporter: { type: Schema.Types.ObjectId, ref: 'User' },
   disputeReason: String,

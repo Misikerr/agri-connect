@@ -13,6 +13,7 @@ import { Review } from '../models/Review.js';
 import { authenticate, authorize, type AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyUser } from '../notifications.js';
 import { getCommissionRate } from '../settings.js';
+import { calculateTransportSplit } from '../transport.js';
 
 export const ordersRouter = Router();
 
@@ -50,13 +51,18 @@ ordersRouter.get('/', async (req: AuthenticatedRequest, res) => {
         : { buyer: user.id };
   const ordersQuery = Order.find(filter).sort({ createdAt: -1 }).limit(200);
   if (user.role === 'buyer') ordersQuery.select('+handoverPin');
-  const orders = await ordersQuery.populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber').lean();
-  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status offeredFee feeStatus proofNote handoverPinHash transporter').populate('transporter', 'fullName phoneNumber').lean();
+  const orders = await ordersQuery.populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber vehicleType').lean();
+  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status distanceKm ratePerKm offeredFee buyerSharePercent buyerTransportFee farmerTransportFee feeStatus proofNote handoverPinHash transporter').populate('transporter', 'fullName phoneNumber vehicleType').lean();
   const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), {
     _id: delivery._id,
     order: delivery.order,
     status: delivery.status,
+    distanceKm: delivery.distanceKm,
+    ratePerKm: delivery.ratePerKm,
     offeredFee: delivery.offeredFee,
+    buyerSharePercent: delivery.buyerSharePercent,
+    buyerTransportFee: delivery.buyerTransportFee,
+    farmerTransportFee: delivery.farmerTransportFee,
     feeStatus: delivery.feeStatus,
     proofNote: delivery.proofNote,
     hasHandoverPin: Boolean(delivery.handoverPinHash),
@@ -205,15 +211,31 @@ const allowedTransitions: Partial<Record<OrderStatus, OrderStatus[]>> = {
 };
 
 ordersRouter.patch('/:id/status', authorize('farmer'), async (req: AuthenticatedRequest, res) => {
-  const { status, deliveryFee } = z.object({
+  const { status, distanceKm, ratePerKm, buyerTransportPercent, deliveryFee } = z.object({
     status: z.enum(['processing', 'ready_for_pickup']),
+    distanceKm: z.coerce.number().min(0).max(5000).optional(),
+    ratePerKm: z.coerce.number().min(0).max(5000).optional(),
+    buyerTransportPercent: z.coerce.number().min(0).max(100).optional(),
     deliveryFee: z.coerce.number().min(0).max(500000).optional()
   }).parse(req.body);
-  const { order, issuedPin } = await runInTransaction(async (session) => {
+
+  if (status === 'ready_for_pickup' && deliveryFee === undefined) {
+    if (!distanceKm || distanceKm <= 0 || ratePerKm === undefined || ratePerKm <= 0) {
+      throw new HttpError(400, 'Enter distance in km and rate per km (ETB/km) to list this pickup job for transporters');
+    }
+  }
+
+  const { order, issuedPin, splitSummary } = await runInTransaction(async (session) => {
     const target = await Order.findOne({ _id: req.params.id, farmer: req.user?.id }).select('+handoverPin').session(session ?? null);
     if (!target) throw new HttpError(404, 'Order not found');
     if (!allowedTransitions[target.status as OrderStatus]?.includes(status)) throw new HttpError(409, `Cannot move an order from ${target.status} to ${status}`);
     let pin: string | undefined;
+    let split = calculateTransportSplit({
+      distanceKm: target.deliveryDistanceKm ?? 0,
+      ratePerKm: target.deliveryRatePerKm ?? 0,
+      buyerTransportPercent: target.buyerTransportPercent ?? 50,
+      overrideTotalFee: target.deliveryFee ?? 0
+    });
     if (status === 'ready_for_pickup') {
       const farmer = await User.findById(target.farmer).select('address woreda region').session(session ?? null);
       const pickupAddress = farmer?.address || [farmer?.woreda, farmer?.region].filter(Boolean).join(', ');
@@ -221,31 +243,81 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
       pin = target.handoverPin || String(crypto.randomInt(1000, 10000));
       target.handoverPin = pin;
       const handoverPinHash = await bcrypt.hash(pin, 8);
-      const feeValue = deliveryFee ?? target.deliveryFee ?? 0;
-      target.deliveryFee = feeValue;
+      split = calculateTransportSplit({
+        distanceKm: distanceKm ?? target.deliveryDistanceKm ?? 0,
+        ratePerKm: ratePerKm ?? target.deliveryRatePerKm ?? 0,
+        buyerTransportPercent: buyerTransportPercent ?? target.buyerTransportPercent ?? 50,
+        overrideTotalFee:
+          distanceKm && ratePerKm !== undefined
+            ? undefined
+            : deliveryFee ?? target.deliveryFee ?? 0
+      });
+      target.deliveryDistanceKm = split.distanceKm;
+      target.deliveryRatePerKm = split.ratePerKm;
+      target.deliveryFee = split.totalFee;
+      target.buyerTransportPercent = split.buyerPercent;
+      target.buyerTransportFee = split.buyerFee;
+      target.farmerTransportFee = split.farmerFee;
       await Delivery.findOneAndUpdate({ order: target.id }, {
         order: target.id,
         farmer: target.farmer,
         pickupAddress,
         dropoffAddress: target.deliveryAddress,
         region: target.deliveryRegion,
-        offeredFee: feeValue,
-        feeStatus: feeValue > 0 ? 'offered' : 'none',
+        distanceKm: split.distanceKm,
+        ratePerKm: split.ratePerKm,
+        offeredFee: split.totalFee,
+        buyerSharePercent: split.buyerPercent,
+        buyerTransportFee: split.buyerFee,
+        farmerTransportFee: split.farmerFee,
+        feeStatus: split.totalFee > 0 ? 'offered' : 'none',
         handoverPinHash,
         status: 'available'
       }, { upsert: true, new: true, setDefaultsOnInsert: true, ...withSession(session) });
     }
     target.status = status;
     await target.save(withSession(session));
-    return { order: target, issuedPin: pin };
+    return { order: target, issuedPin: pin, splitSummary: split };
   });
-  await notifyUser(
-    order.buyer.toString(),
-    'order',
-    'Order status updated',
-    `Your ${order.productName} order is now ${status.replaceAll('_', ' ')}.${issuedPin ? ` Your 4-digit delivery handover PIN is ${issuedPin}.` : ''}`,
-    order.id
-  );
+
+  if (status === 'ready_for_pickup') {
+    const feeDetails = splitSummary.totalFee > 0
+      ? ` Transport extra: ${splitSummary.totalFee.toLocaleString()} ETB (${splitSummary.distanceKm} km × ${splitSummary.ratePerKm} ETB/km) · Your ${splitSummary.buyerPercent}% share: ${splitSummary.buyerFee.toLocaleString()} ETB.`
+      : '';
+    await notifyUser(
+      order.buyer.toString(),
+      'order',
+      'Ready for pickup · Handover PIN issued',
+      `Your ${order.productName} order is listed for transporter pickup.${feeDetails}${issuedPin ? ` Your 4-digit handover PIN is ${issuedPin}.` : ''}`,
+      order.id
+    );
+    const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regionPattern = new RegExp(`^${escapeRegex(order.deliveryRegion)}$`, 'i');
+    const matchingTransporters = await User.find({
+      role: 'transporter',
+      accountStatus: 'verified',
+      $or: [{ region: regionPattern }, { operatingAreas: regionPattern }]
+    }).select('_id').limit(25).lean();
+    await Promise.all(
+      matchingTransporters.map(transporter =>
+        notifyUser(
+          transporter._id.toString(),
+          'delivery',
+          `New pickup job in ${order.deliveryRegion}`,
+          `${order.quantity} ${order.unit} of ${order.productName} (${splitSummary.distanceKm} km · ${splitSummary.totalFee.toLocaleString()} ETB transport fee) is waiting for pickup.`,
+          order.id
+        )
+      )
+    );
+  } else {
+    await notifyUser(
+      order.buyer.toString(),
+      'order',
+      'Order status updated',
+      `Your ${order.productName} order is now ${status.replaceAll('_', ' ')}.`,
+      order.id
+    );
+  }
   res.json({ item: order });
 });
 

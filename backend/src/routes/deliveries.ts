@@ -9,6 +9,7 @@ import { Order } from '../models/Order.js';
 import { User } from '../models/User.js';
 import { authenticate, authorize, type AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyUser } from '../notifications.js';
+import { calculateTransportSplit } from '../transport.js';
 
 export const deliveriesRouter = Router();
 deliveriesRouter.use(authenticate);
@@ -18,12 +19,12 @@ deliveriesRouter.get('/available', authorize('transporter'), async (req: Authent
   const regions = [...new Set([transporter?.region, ...(transporter?.operatingAreas ?? [])].filter((area): area is string => Boolean(area?.trim())))];
   if (!regions.length) { res.json({ items: [] }); return; }
   const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const items = await Delivery.find({ status: 'available', region: { $in: regions.map(region => new RegExp(`^${escapeRegex(region)}$`, 'i')) } }).sort({ createdAt: 1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryFee deliveryAddress deliveryRegion requestedDeliveryDate buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const items = await Delivery.find({ status: 'available', region: { $in: regions.map(region => new RegExp(`^${escapeRegex(region)}$`, 'i')) } }).sort({ createdAt: 1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion requestedDeliveryDate buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
   res.json({ items });
 });
 
 deliveriesRouter.get('/mine', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
-  const rawItems = await Delivery.find({ transporter: req.user?.id }).select('+handoverPinHash').sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryFee deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const rawItems = await Delivery.find({ transporter: req.user?.id }).select('+handoverPinHash').sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
   const items = rawItems.map(({ handoverPinHash, ...rest }) => ({ ...rest, requiresHandoverPin: Boolean(handoverPinHash) }));
   res.json({ items });
 });
@@ -31,51 +32,106 @@ deliveriesRouter.get('/mine', authorize('transporter'), async (req: Authenticate
 deliveriesRouter.post('/:id/claim', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
   if (req.user?.accountStatus !== 'verified') throw new HttpError(403, 'Your transporter profile must be verified before claiming deliveries');
   const { deliveryFee } = z.object({ deliveryFee: z.coerce.number().min(0).max(500000).optional() }).parse(req.body ?? {});
-  const { delivery, buyerId, productName } = await runInTransaction(async (session) => {
-    const update: Record<string, unknown> = { status: 'assigned', transporter: req.user!.id, acceptedAt: new Date() };
-    if (deliveryFee !== undefined && deliveryFee > 0) {
-      update.offeredFee = deliveryFee;
-      update.feeStatus = 'quoted';
+  const { delivery, buyerId, productName, split } = await runInTransaction(async (session) => {
+    const existing = await Delivery.findOne({ _id: req.params.id, status: 'available' }).session(session ?? null);
+    if (!existing) throw new HttpError(409, 'This delivery has already been assigned');
+
+    const order = await Order.findOne({ _id: existing.order, status: 'ready_for_pickup' }).session(session ?? null);
+    if (!order) {
+      throw new HttpError(409, 'The order is no longer ready for pickup');
     }
+
+    const nextSplit = calculateTransportSplit({
+      distanceKm: existing.distanceKm ?? order.deliveryDistanceKm ?? 0,
+      ratePerKm: existing.ratePerKm ?? order.deliveryRatePerKm ?? 0,
+      buyerTransportPercent: existing.buyerSharePercent ?? order.buyerTransportPercent ?? 50,
+      overrideTotalFee: deliveryFee !== undefined ? deliveryFee : (existing.offeredFee || order.deliveryFee || 0)
+    });
+
     const claimed = await Delivery.findOneAndUpdate(
-      { _id: req.params.id, status: 'available' },
-      update,
+      { _id: existing._id, status: 'available' },
+      {
+        status: 'assigned',
+        transporter: req.user!.id,
+        acceptedAt: new Date(),
+        offeredFee: nextSplit.totalFee,
+        buyerSharePercent: nextSplit.buyerPercent,
+        buyerTransportFee: nextSplit.buyerFee,
+        farmerTransportFee: nextSplit.farmerFee,
+        feeStatus: deliveryFee !== undefined && deliveryFee !== existing.offeredFee ? 'quoted' : 'accepted'
+      },
       { new: true, ...withSession(session) }
     );
     if (!claimed) throw new HttpError(409, 'This delivery has already been assigned');
-    const order = await Order.findOne({ _id: claimed.order, status: 'ready_for_pickup' }).session(session ?? null);
-    if (!order) {
-      if (!session) {
-        await Delivery.findByIdAndUpdate(claimed.id, { status: 'available', $unset: { transporter: 1, acceptedAt: 1 } });
-      }
-      throw new HttpError(409, 'The order is no longer ready for pickup');
-    }
+
     order.transporter = new mongoose.Types.ObjectId(req.user!.id);
-    if (deliveryFee !== undefined && deliveryFee > 0) order.deliveryFee = deliveryFee;
+    order.deliveryFee = nextSplit.totalFee;
+    order.buyerTransportPercent = nextSplit.buyerPercent;
+    order.buyerTransportFee = nextSplit.buyerFee;
+    order.farmerTransportFee = nextSplit.farmerFee;
     await order.save(withSession(session));
-    return { delivery: claimed, buyerId: order.buyer.toString(), productName: order.productName };
+    return { delivery: claimed, buyerId: order.buyer.toString(), productName: order.productName, split: nextSplit };
   });
-  const feeNote = delivery.offeredFee > 0 ? ` Delivery fee: ${delivery.offeredFee} ETB.` : '';
-  await notifyUser(delivery.farmer.toString(), 'delivery', 'Transporter assigned', `A transporter accepted the delivery for ${productName}.${feeNote}`, delivery.order.toString());
-  if (delivery.offeredFee > 0) {
-    await notifyUser(buyerId, 'delivery', 'Delivery fee quoted', `Transporter quoted ${delivery.offeredFee} ETB delivery fee for ${productName}.`, delivery.order.toString());
-  }
+  const transporterUser = await User.findById(req.user?.id).select('fullName phoneNumber vehicleType').lean();
+  const transporterNote = transporterUser
+    ? `${transporterUser.fullName}${transporterUser.vehicleType ? ` (${transporterUser.vehicleType})` : ''}${transporterUser.phoneNumber ? ` · ${transporterUser.phoneNumber}` : ''}`
+    : 'A transporter';
+  const feeNote = split.totalFee > 0
+    ? ` Total transport: ${split.totalFee.toLocaleString()} ETB (Buyer ${split.buyerPercent}%: ${split.buyerFee.toLocaleString()} ETB · Farmer ${split.farmerPercent}%: ${split.farmerFee.toLocaleString()} ETB).`
+    : '';
+  await notifyUser(
+    delivery.farmer.toString(),
+    'delivery',
+    'Transporter agreed to pickup',
+    `${transporterNote} agreed to pick up ${productName}.${feeNote}`,
+    delivery.order.toString()
+  );
+  await notifyUser(
+    buyerId,
+    'delivery',
+    'Transporter assigned to your order',
+    `${transporterNote} agreed to deliver ${productName}.${feeNote} Share your 4-digit handover PIN only when the produce arrives.`,
+    delivery.order.toString()
+  );
   res.json({ item: delivery });
 });
 
 deliveriesRouter.patch('/:id/fee', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
   const { deliveryFee } = z.object({ deliveryFee: z.coerce.number().min(0).max(500000) }).parse(req.body);
-  const { delivery, buyerId, productName } = await runInTransaction(async (session) => {
+  const { delivery, buyerId, productName, split } = await runInTransaction(async (session) => {
     const target = await Delivery.findOne({ _id: req.params.id, transporter: req.user?.id, status: 'assigned' }).session(session ?? null);
     if (!target) throw new HttpError(404, 'Assigned delivery awaiting pickup not found');
-    target.offeredFee = deliveryFee;
-    target.feeStatus = deliveryFee > 0 ? 'quoted' : 'none';
+    const nextSplit = calculateTransportSplit({
+      distanceKm: target.distanceKm ?? 0,
+      ratePerKm: target.ratePerKm ?? 0,
+      buyerTransportPercent: target.buyerSharePercent ?? 50,
+      overrideTotalFee: deliveryFee
+    });
+    target.offeredFee = nextSplit.totalFee;
+    target.buyerTransportFee = nextSplit.buyerFee;
+    target.farmerTransportFee = nextSplit.farmerFee;
+    target.feeStatus = nextSplit.totalFee > 0 ? 'quoted' : 'none';
     await target.save(withSession(session));
-    const order = await Order.findByIdAndUpdate(target.order, { deliveryFee }, { new: true, ...withSession(session) });
-    return { delivery: target, buyerId: order?.buyer.toString() ?? '', productName: order?.productName ?? 'order' };
+    const order = await Order.findByIdAndUpdate(
+      target.order,
+      {
+        deliveryFee: nextSplit.totalFee,
+        buyerTransportPercent: nextSplit.buyerPercent,
+        buyerTransportFee: nextSplit.buyerFee,
+        farmerTransportFee: nextSplit.farmerFee
+      },
+      { new: true, ...withSession(session) }
+    );
+    return { delivery: target, buyerId: order?.buyer.toString() ?? '', productName: order?.productName ?? 'order', split: nextSplit };
   });
   if (buyerId) {
-    await notifyUser(buyerId, 'delivery', 'Delivery fee updated', `Transporter set the delivery fee for ${productName} to ${deliveryFee} ETB.`, delivery.order.toString());
+    await notifyUser(
+      buyerId,
+      'delivery',
+      'Delivery fee updated',
+      `Transporter set total transport for ${productName} to ${split.totalFee.toLocaleString()} ETB (your ${split.buyerPercent}% share: ${split.buyerFee.toLocaleString()} ETB).`,
+      delivery.order.toString()
+    );
   }
   res.json({ item: delivery });
 });

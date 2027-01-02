@@ -1,11 +1,16 @@
 (function () {
   const statusPill = document.getElementById('api-status');
   const statusText = document.getElementById('api-status-text');
+  const isLocalApi =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname.endsWith('.onrender.com');
+  const healthUrl = isLocalApi ? '/health' : 'https://agri-connect-iq8x.onrender.com/health';
 
   async function checkHealth() {
     if (!statusPill || !statusText) return;
     try {
-      const response = await fetch('/health', { cache: 'no-store' });
+      const response = await fetch(healthUrl, { cache: 'no-store' });
       if (!response.ok) throw new Error('Non-200');
       const data = await response.json();
       if (data && data.status === 'ok') {

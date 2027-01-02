@@ -24,7 +24,7 @@ interface MessageItem {
 export default function OrderChatPage() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const { user } = useSession();
-  const { t } = useLanguage();
+  const { t, tRole } = useLanguage();
   const { data, loading, error, reload } = useResource<{ items: MessageItem[] }>(`/messages/${orderId}`, Boolean(orderId));
   const [body, setBody] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,7 +74,7 @@ export default function OrderChatPage() {
             <View key={message._id} style={[styles.message, isMine ? styles.mine : styles.theirs]}>
               <SurfaceCard variant={isMine ? 'tinted' : 'elevated'} style={[styles.bubble, isMine && styles.mineBubble]}>
                 <AppText variant="micro" color={isMine ? colors.primaryDark : colors.muted}>
-                  {message.sender.fullName.toUpperCase()}
+                  {message.sender.fullName.toUpperCase()} · {tRole(message.sender.role).toUpperCase()}
                 </AppText>
                 <AppText>{message.body}</AppText>
                 <AppText variant="caption" color={colors.muted}>

@@ -5,6 +5,7 @@ export interface FarmerSummary {
   fullName: string;
   phoneNumber?: string;
   farmName?: string;
+  vehicleType?: string;
   region?: string;
   zone?: string;
   accountStatus?: string;
@@ -42,9 +43,26 @@ export interface OrderSummary {
   status: OrderStatus;
   paymentMethod?: 'cash_on_delivery' | 'manual_transfer';
   paymentStatus: PaymentStatus;
+  deliveryDistanceKm?: number;
+  deliveryRatePerKm?: number;
   deliveryFee?: number;
+  buyerTransportPercent?: number;
+  buyerTransportFee?: number;
+  farmerTransportFee?: number;
   handoverPin?: string;
-  delivery?: { status: string; offeredFee?: number; feeStatus?: string; proofNote?: string; hasHandoverPin?: boolean; transporter?: FarmerSummary } | null;
+  delivery?: {
+    status: string;
+    distanceKm?: number;
+    ratePerKm?: number;
+    offeredFee?: number;
+    buyerSharePercent?: number;
+    buyerTransportFee?: number;
+    farmerTransportFee?: number;
+    feeStatus?: string;
+    proofNote?: string;
+    hasHandoverPin?: boolean;
+    transporter?: FarmerSummary;
+  } | null;
   reviewed?: boolean;
   createdAt: string;
   buyer: FarmerSummary;
