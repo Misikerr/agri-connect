@@ -13,7 +13,7 @@ import { Review } from '../models/Review.js';
 import { authenticate, authorize, type AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyUser } from '../notifications.js';
 import { getCommissionRate } from '../settings.js';
-import { calculateTransportSplit } from '../transport.js';
+import { calculateTransportSplit, computeOrderWeightKg, estimateCorridorDistanceKm, getMinAllowedDistanceKm } from '../transport.js';
 
 export const ordersRouter = Router();
 
@@ -23,7 +23,7 @@ const createOrderSchema = z.object({
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
   deliveryAddress: z.string().trim().min(3).max(500),
-  buyerTransportPercent: z.coerce.number().min(0).max(100).optional(),
+  distanceKm: z.coerce.number().min(50, 'Minimum distance is 50 km').max(5000).optional(),
   paymentMethod: z.enum(['cash_on_delivery', 'manual_transfer']).default('cash_on_delivery'),
   paymentReference: z.string().trim().max(500).optional(),
   requestedDeliveryDate: z.coerce.date().optional()
@@ -32,7 +32,7 @@ const checkoutSchema = z.object({
   items: z.array(z.object({
     productId: z.string().regex(/^[a-f\d]{24}$/i),
     quantity: z.coerce.number().int().positive(),
-    buyerTransportPercent: z.coerce.number().min(0).max(100).optional()
+    distanceKm: z.coerce.number().min(50, 'Minimum distance is 50 km').max(5000).optional()
   })).min(1).max(30),
   deliveryRegion: z.string().trim().min(2).max(100),
   deliveryZone: z.string().trim().max(100).optional(),
@@ -42,21 +42,30 @@ const checkoutSchema = z.object({
   requestedDeliveryDate: z.coerce.date().optional()
 }).refine(data => new Set(data.items.map(item => item.productId.toLowerCase())).size === data.items.length, 'Each product can appear only once in the cart');
 
-function resolveProductTransportForOrder(
-  product: { estimatedDistanceKm?: number; transportRatePerKm?: number; buyerTransportPercent?: number; transportShareOptions?: number[] },
-  requestedPercent?: number
+function resolveOrderTransportFromListing(
+  product: { name: string; unit?: string; region?: string; zone?: string; woreda?: string; transportRatePerKm?: number; buyerTransportPercent?: number },
+  quantity: number,
+  destination: { region: string; zone?: string; address: string },
+  submittedDistanceKm?: number
 ) {
-  const options = product.transportShareOptions?.length
-    ? product.transportShareOptions
-    : [product.buyerTransportPercent ?? 50, 75].filter((v, idx, arr) => arr.indexOf(v) === idx);
-  const chosenPercent = requestedPercent !== undefined ? Math.round(requestedPercent) : (product.buyerTransportPercent ?? options[0] ?? 50);
-  if (requestedPercent !== undefined && !options.includes(chosenPercent)) {
-    throw new HttpError(400, `Choose one of the offered buyer transport percentages (${options.join('%, ')}%)`);
+  const estimatedKm = estimateCorridorDistanceKm(
+    { region: product.region, zone: product.zone, woreda: product.woreda },
+    destination
+  );
+  const minAllowedKm = getMinAllowedDistanceKm(estimatedKm);
+  const chosenDistanceKm = submittedDistanceKm !== undefined ? submittedDistanceKm : estimatedKm;
+  if (chosenDistanceKm < minAllowedKm) {
+    throw new HttpError(
+      400,
+      `${product.name}: entered distance (${chosenDistanceKm} km) is too low for ${product.woreda || product.region} → ${destination.region}. Estimated ~${estimatedKm} km (minimum allowed: ${minAllowedKm} km).`
+    );
   }
+  const weightKg = computeOrderWeightKg(quantity, product.unit);
   return calculateTransportSplit({
-    distanceKm: product.estimatedDistanceKm ?? 80,
+    weightKg,
+    distanceKm: chosenDistanceKm,
     ratePerKm: product.transportRatePerKm ?? 18,
-    buyerTransportPercent: chosenPercent
+    buyerTransportPercent: product.buyerTransportPercent ?? 50
   });
 }
 
@@ -75,11 +84,12 @@ ordersRouter.get('/', async (req: AuthenticatedRequest, res) => {
   const ordersQuery = Order.find(filter).sort({ createdAt: -1 }).limit(200);
   if (user.role === 'buyer') ordersQuery.select('+handoverPin');
   const orders = await ordersQuery.populate('buyer', 'fullName phoneNumber').populate('farmer', 'fullName phoneNumber farmName').populate('product', 'name imageUrls').populate('transporter', 'fullName phoneNumber vehicleType').lean();
-  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status distanceKm ratePerKm offeredFee buyerSharePercent buyerTransportFee farmerTransportFee feeStatus proofNote handoverPinHash transporter').populate('transporter', 'fullName phoneNumber vehicleType').lean();
+  const deliveries = await Delivery.find({ order: { $in: orders.map(order => order._id) } }).select('order status weightKg distanceKm ratePerKm offeredFee buyerSharePercent buyerTransportFee farmerTransportFee feeStatus proofNote handoverPinHash transporter').populate('transporter', 'fullName phoneNumber vehicleType').lean();
   const deliveryByOrder = new Map(deliveries.map(delivery => [delivery.order.toString(), {
     _id: delivery._id,
     order: delivery.order,
     status: delivery.status,
+    weightKg: delivery.weightKg,
     distanceKm: delivery.distanceKm,
     ratePerKm: delivery.ratePerKm,
     offeredFee: delivery.offeredFee,
@@ -113,7 +123,12 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
   const commissionRate = await getCommissionRate();
   const subtotal = Math.round(data.quantity * product.pricePerUnit * 100) / 100;
   const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
-  const transportSplit = resolveProductTransportForOrder(product, data.buyerTransportPercent);
+  const transportSplit = resolveOrderTransportFromListing(
+    product,
+    data.quantity,
+    { region: data.deliveryRegion, zone: data.deliveryZone, address: data.deliveryAddress },
+    data.distanceKm
+  );
   const payableAmount = Math.round((subtotal + transportSplit.buyerFee) * 100) / 100;
   const hasSubmittedProof = data.paymentMethod === 'manual_transfer' && Boolean(data.paymentReference && data.paymentReference.length >= 3);
   const order = await Order.create({
@@ -133,6 +148,7 @@ ordersRouter.post('/', authorize('buyer'), async (req: AuthenticatedRequest, res
     deliveryZone: data.deliveryZone,
     deliveryAddress: data.deliveryAddress,
     requestedDeliveryDate: data.requestedDeliveryDate,
+    weightKg: transportSplit.weightKg,
     deliveryDistanceKm: transportSplit.distanceKm,
     deliveryRatePerKm: transportSplit.ratePerKm,
     deliveryFee: transportSplit.totalFee,
@@ -171,7 +187,12 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
       if (item.quantity > product.quantityAvailable) throw new HttpError(409, `${product.name}: requested quantity is greater than available stock`);
       const subtotal = Math.round(item.quantity * product.pricePerUnit * 100) / 100;
       const commissionAmount = Math.round(subtotal * commissionRate * 100) / 100;
-      const transportSplit = resolveProductTransportForOrder(product, item.buyerTransportPercent);
+      const transportSplit = resolveOrderTransportFromListing(
+        product,
+        item.quantity,
+        { region: data.deliveryRegion, zone: data.deliveryZone, address: data.deliveryAddress },
+        item.distanceKm
+      );
       const payableAmount = Math.round((subtotal + transportSplit.buyerFee) * 100) / 100;
       const created = await Order.create([{
         buyer: req.user!.id,
@@ -190,6 +211,7 @@ ordersRouter.post('/checkout', authorize('buyer'), async (req: AuthenticatedRequ
         deliveryZone: data.deliveryZone,
         deliveryAddress: data.deliveryAddress,
         requestedDeliveryDate: data.requestedDeliveryDate,
+        weightKg: transportSplit.weightKg,
         deliveryDistanceKm: transportSplit.distanceKm,
         deliveryRatePerKm: transportSplit.ratePerKm,
         deliveryFee: transportSplit.totalFee,
@@ -259,8 +281,8 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
   }).parse(req.body);
 
   if (status === 'ready_for_pickup' && deliveryFee === undefined) {
-    if (!distanceKm || distanceKm <= 0 || ratePerKm === undefined || ratePerKm <= 0) {
-      throw new HttpError(400, 'Enter distance in km and rate per km (ETB/km) to list this pickup job for transporters');
+    if (!distanceKm || distanceKm < 50 || ratePerKm === undefined || ratePerKm <= 0) {
+      throw new HttpError(400, 'Enter distance (at least 50 km) and rate per 100 kg·km greater than 0 to list this pickup job');
     }
   }
 
@@ -269,7 +291,9 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
     if (!target) throw new HttpError(404, 'Order not found');
     if (!allowedTransitions[target.status as OrderStatus]?.includes(status)) throw new HttpError(409, `Cannot move an order from ${target.status} to ${status}`);
     let pin: string | undefined;
+    const orderWeightKg = target.weightKg && target.weightKg > 0 ? target.weightKg : computeOrderWeightKg(target.quantity, target.unit);
     let split = calculateTransportSplit({
+      weightKg: orderWeightKg,
       distanceKm: target.deliveryDistanceKm ?? 0,
       ratePerKm: target.deliveryRatePerKm ?? 0,
       buyerTransportPercent: target.buyerTransportPercent ?? 50,
@@ -283,14 +307,16 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
       target.handoverPin = pin;
       const handoverPinHash = await bcrypt.hash(pin, 8);
       split = calculateTransportSplit({
+        weightKg: orderWeightKg,
         distanceKm: distanceKm ?? target.deliveryDistanceKm ?? 0,
         ratePerKm: ratePerKm ?? target.deliveryRatePerKm ?? 0,
-        buyerTransportPercent: buyerTransportPercent ?? target.buyerTransportPercent ?? 50,
+        buyerTransportPercent: target.buyerTransportPercent ?? buyerTransportPercent ?? 50,
         overrideTotalFee:
           distanceKm && ratePerKm !== undefined
             ? undefined
             : deliveryFee ?? target.deliveryFee ?? 0
       });
+      target.weightKg = split.weightKg;
       target.deliveryDistanceKm = split.distanceKm;
       target.deliveryRatePerKm = split.ratePerKm;
       target.deliveryFee = split.totalFee;
@@ -303,6 +329,7 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
         pickupAddress,
         dropoffAddress: target.deliveryAddress,
         region: target.deliveryRegion,
+        weightKg: split.weightKg,
         distanceKm: split.distanceKm,
         ratePerKm: split.ratePerKm,
         offeredFee: split.totalFee,
@@ -321,7 +348,7 @@ ordersRouter.patch('/:id/status', authorize('farmer'), async (req: Authenticated
 
   if (status === 'ready_for_pickup') {
     const feeDetails = splitSummary.totalFee > 0
-      ? ` Transport extra: ${splitSummary.totalFee.toLocaleString()} ETB (${splitSummary.distanceKm} km × ${splitSummary.ratePerKm} ETB/km) · Your ${splitSummary.buyerPercent}% share: ${splitSummary.buyerFee.toLocaleString()} ETB.`
+      ? ` Transport extra: ${splitSummary.totalFee.toLocaleString()} ETB (${splitSummary.weightKg} kg · ${splitSummary.distanceKm} km × ${splitSummary.ratePerKm} ETB/100kg·km) · Your ${splitSummary.buyerPercent}% share: ${splitSummary.buyerFee.toLocaleString()} ETB.`
       : '';
     await notifyUser(
       order.buyer.toString(),

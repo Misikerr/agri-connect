@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -13,7 +13,7 @@ import { SurfaceCard } from '@/components/SurfaceCard';
 import { useResource } from '@/hooks/useResource';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
 import { callPhoneNumber } from '@/utils/phone';
-import { getProductTransportMeta } from '@/utils/transport';
+import { calculateProductTransport, computeOrderWeightKg, estimateCorridorDistanceKm, getMinAllowedDistanceKm } from '@/utils/transport';
 import { useCart } from '@/state/CartContext';
 import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
@@ -47,7 +47,8 @@ function ProductDetail() {
   const [zone, setZone] = useState(user?.zone ?? '');
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>('cash_on_delivery');
   const [paymentReference, setPaymentReference] = useState('');
-  const [selectedSharePercent, setSelectedSharePercent] = useState<number | undefined>(undefined);
+  const [distanceKm, setDistanceKm] = useState('');
+  const [distanceTouched, setDistanceTouched] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('error');
   const [orderPlaced, setOrderPlaced] = useState(false);
@@ -58,8 +59,25 @@ function ProductDetail() {
   const activeImage = images[selectedImageIndex] ?? images[0];
   const numericQty = Number(quantity) || 0;
   const validQuantity = Boolean(product && numericQty >= product.minimumOrder && numericQty <= product.quantityAvailable);
-  const transportMeta = product ? getProductTransportMeta(product, selectedSharePercent) : null;
+
+  const estimatedCorridorKm = product
+    ? estimateCorridorDistanceKm(
+        { region: product.region, zone: product.zone, woreda: product.woreda },
+        { region, zone, address }
+      )
+    : 65;
+  const minAllowedKm = getMinAllowedDistanceKm(estimatedCorridorKm);
+
+  useEffect(() => {
+    if (!product || distanceTouched) return;
+    setDistanceKm(String(estimatedCorridorKm));
+  }, [product?._id, estimatedCorridorKm, distanceTouched]);
+
+  const parsedDistanceKm = Number(distanceKm) || 0;
+  const distanceValid = parsedDistanceKm >= minAllowedKm;
   const effectiveQty = validQuantity ? numericQty : product?.minimumOrder ?? 0;
+  const orderWeightKg = product ? computeOrderWeightKg(effectiveQty, product.unit) : 100;
+  const transportMeta = product ? calculateProductTransport(product, parsedDistanceKm, orderWeightKg) : null;
   const goodsSubtotal = product ? Math.round(effectiveQty * product.pricePerUnit * 100) / 100 : 0;
   const buyerTotalPayable = transportMeta ? Math.round((goodsSubtotal + transportMeta.buyerTransport) * 100) / 100 : goodsSubtotal;
 
@@ -89,6 +107,11 @@ function ProductDetail() {
       setFeedback('Enter your delivery address (at least 3 characters).');
       return;
     }
+    if (!distanceValid) {
+      setFeedbackTone('error');
+      setFeedback(t('distanceTooLowError', { km: parsedDistanceKm, min: minAllowedKm }));
+      return;
+    }
     setBusy(true);
     try {
       await authenticatedRequest('/orders', {
@@ -99,7 +122,7 @@ function ProductDetail() {
           deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
           deliveryAddress: address.trim(),
-          buyerTransportPercent: transportMeta?.selectedPercent,
+          distanceKm: parsedDistanceKm,
           paymentMethod,
           ...(paymentMethod === 'manual_transfer' && paymentReference.trim()
             ? { paymentReference: paymentReference.trim() }
@@ -284,37 +307,57 @@ function ProductDetail() {
                   <AppText variant="label" color={colors.primaryDark}>
                     {t('transportTermsTitle')}
                   </AppText>
-                  <AppText variant="caption" color={colors.muted}>
-                    {transportMeta.distanceKm} km × {transportMeta.ratePerKm} {t('etb')}/km = {transportMeta.totalTransport.toLocaleString()} {t('etb')}
+                  <AppText variant="caption" color={colors.info}>
+                    {t('listingTransportBadge', {
+                      rate: transportMeta.ratePerKm,
+                      buyerPct: transportMeta.buyerPercent,
+                      farmerPct: transportMeta.farmerPercent
+                    })}
                   </AppText>
                 </View>
-                <AppText variant="caption" color={colors.textSecondary}>
-                  {t('chooseTransportShare')}
-                </AppText>
-                <View style={styles.shareChips}>
-                  {transportMeta.options.map(pct => {
-                    const active = transportMeta.selectedPercent === pct;
-                    const fee = Math.round(transportMeta.totalTransport * (pct / 100));
-                    return (
-                      <Pressable
-                        key={pct}
-                        onPress={() => setSelectedSharePercent(pct)}
-                        style={[styles.shareChip, active && styles.shareChipActive]}
-                      >
-                        <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
-                          {pct}% (+{fee.toLocaleString()} {t('etb')})
-                        </AppText>
-                      </Pressable>
-                    );
-                  })}
+                <FormField
+                  label={t('distanceFromFarmLabel')}
+                  value={distanceKm}
+                  onChangeText={val => {
+                    setDistanceTouched(true);
+                    setDistanceKm(val);
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder={String(estimatedCorridorKm)}
+                  icon="navigate-outline"
+                />
+                <View style={styles.corridorRow}>
+                  <AppText variant="caption" color={distanceValid ? colors.muted : colors.danger} style={styles.flexBtn}>
+                    {t('estimatedCorridorHint', { est: estimatedCorridorKm, min: minAllowedKm })}
+                  </AppText>
+                  {distanceTouched && parsedDistanceKm !== estimatedCorridorKm ? (
+                    <Pressable
+                      onPress={() => {
+                        setDistanceTouched(false);
+                        setDistanceKm(String(estimatedCorridorKm));
+                      }}
+                    >
+                      <AppText variant="caption" color={colors.primary}>
+                        ~{estimatedCorridorKm} km
+                      </AppText>
+                    </Pressable>
+                  ) : null}
                 </View>
                 <View style={styles.breakdownRow}>
                   <AppText variant="caption" color={colors.textSecondary}>{t('goodsLabel')}</AppText>
                   <AppText variant="label" color={colors.text}>{goodsSubtotal.toLocaleString()} {t('etb')}</AppText>
                 </View>
                 <View style={styles.breakdownRow}>
+                  <AppText variant="caption" color={colors.muted}>
+                    {t('totalTransportExtra')} ({orderWeightKg} kg · {parsedDistanceKm} km × {transportMeta.ratePerKm} {t('etb')}/100kg·km)
+                  </AppText>
+                  <AppText variant="caption" color={colors.muted}>
+                    {transportMeta.totalTransport.toLocaleString()} {t('etb')}
+                  </AppText>
+                </View>
+                <View style={styles.breakdownRow}>
                   <AppText variant="caption" color={colors.info}>
-                    {t('transportShareLabel', { percent: transportMeta.selectedPercent })}
+                    {t('transportShareLabel', { percent: transportMeta.buyerPercent })}
                   </AppText>
                   <AppText variant="label" color={colors.info}>
                     +{transportMeta.buyerTransport.toLocaleString()} {t('etb')}
@@ -342,7 +385,7 @@ function ProductDetail() {
                 disabled={!validQuantity}
                 style={styles.flexBtn}
                 onPress={() => {
-                  cart.addItem(product, Number(quantity), transportMeta?.selectedPercent);
+                  cart.addItem(product, Number(quantity), parsedDistanceKm || estimatedCorridorKm);
                   setFeedbackTone('success');
                   setFeedback(t('addedToCartMsg', { qty: quantity, unit: product.unit, name: product.name }));
                 }}
@@ -533,6 +576,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6
   },
   shareChipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  corridorRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.xs },
   breakdownRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   altLink: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 }
 });

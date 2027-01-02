@@ -1,22 +1,19 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ProductSummary } from '@/types/marketplace';
-import { getProductTransportMeta } from '@/utils/transport';
 import { useSession } from '@/state/SessionContext';
 
 export interface CartItem {
   product: ProductSummary;
   quantity: number;
-  buyerTransportPercent: number;
+  distanceKm?: number;
 }
 interface CartContextValue {
   items: CartItem[];
   count: number;
   subtotal: number;
-  transportTotal: number;
-  totalPayable: number;
-  addItem: (product: ProductSummary, quantity: number, buyerTransportPercent?: number) => void;
+  addItem: (product: ProductSummary, quantity: number, distanceKm?: number) => void;
   setQuantity: (productId: string, quantity: number) => void;
-  setTransportPercent: (productId: string, buyerTransportPercent: number) => void;
+  setDistanceKm: (productId: string, distanceKm?: number) => void;
   removeItem: (productId: string) => void;
   clear: () => void;
 }
@@ -27,8 +24,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const { user } = useSession();
   const [items, setItems] = useState<CartItem[]>([]);
   useEffect(() => { setItems([]); }, [user?.id]);
-  const addItem = useCallback((product: ProductSummary, quantity: number, buyerTransportPercent?: number) => {
-    const meta = getProductTransportMeta(product, buyerTransportPercent);
+  const addItem = useCallback((product: ProductSummary, quantity: number, distanceKm?: number) => {
     setItems(previous => {
       const existing = previous.find(item => item.product._id === product._id);
       if (existing) {
@@ -37,35 +33,31 @@ export function CartProvider({ children }: { children: ReactNode }) {
             ? {
                 product,
                 quantity: item.quantity + quantity,
-                buyerTransportPercent: buyerTransportPercent !== undefined ? meta.selectedPercent : item.buyerTransportPercent
+                distanceKm: distanceKm !== undefined ? distanceKm : item.distanceKm
               }
             : item
         );
       }
-      return [...previous, { product, quantity, buyerTransportPercent: meta.selectedPercent }];
+      return [...previous, { product, quantity, distanceKm }];
     });
   }, []);
   const setQuantity = useCallback((productId: string, quantity: number) => setItems(previous => previous.map(item => item.product._id === productId ? { ...item, quantity } : item)), []);
-  const setTransportPercent = useCallback((productId: string, buyerTransportPercent: number) => setItems(previous => previous.map(item => item.product._id === productId ? { ...item, buyerTransportPercent } : item)), []);
+  const setDistanceKm = useCallback((productId: string, distanceKm?: number) => setItems(previous => previous.map(item => item.product._id === productId ? { ...item, distanceKm } : item)), []);
   const removeItem = useCallback((productId: string) => setItems(previous => previous.filter(item => item.product._id !== productId)), []);
   const clear = useCallback(() => setItems([]), []);
   const value = useMemo(() => {
     const subtotal = items.reduce((sum, item) => sum + item.quantity * item.product.pricePerUnit, 0);
-    const transportTotal = Math.round(items.reduce((sum, item) => sum + getProductTransportMeta(item.product, item.buyerTransportPercent).buyerTransport, 0) * 100) / 100;
-    const totalPayable = Math.round((subtotal + transportTotal) * 100) / 100;
     return {
       items,
       count: items.reduce((sum, item) => sum + item.quantity, 0),
       subtotal,
-      transportTotal,
-      totalPayable,
       addItem,
       setQuantity,
-      setTransportPercent,
+      setDistanceKm,
       removeItem,
       clear
     };
-  }, [items, addItem, setQuantity, setTransportPercent, removeItem, clear]);
+  }, [items, addItem, setQuantity, setDistanceKm, removeItem, clear]);
   return <CartContext.Provider value={value}>{children}</CartContext.Provider>;
 }
 

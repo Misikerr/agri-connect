@@ -7,6 +7,7 @@ const deliverySchema = new Schema({
   pickupAddress: { type: String, required: true },
   dropoffAddress: { type: String, required: true },
   region: { type: String, required: true, index: true },
+  weightKg: { type: Number, min: 0, default: 0 },
   distanceKm: { type: Number, min: 0, default: 0 },
   ratePerKm: { type: Number, min: 0, default: 0 },
   offeredFee: { type: Number, min: 0, default: 0 },

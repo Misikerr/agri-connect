@@ -17,10 +17,8 @@ export interface ProductRecord {
   harvestDate?: Date;
   grade?: string;
   imageUrls: string[];
-  estimatedDistanceKm: number;
   transportRatePerKm: number;
   buyerTransportPercent: number;
-  transportShareOptions: number[];
   status: ProductStatus;
 }
 
@@ -39,10 +37,8 @@ const productSchema = new Schema<ProductRecord>({
   harvestDate: Date,
   grade: { type: String, trim: true },
   imageUrls: [{ type: String }],
-  estimatedDistanceKm: { type: Number, min: 0, default: 80 },
   transportRatePerKm: { type: Number, min: 0, default: 18 },
   buyerTransportPercent: { type: Number, min: 0, max: 100, default: 50 },
-  transportShareOptions: { type: [Number], default: [50, 75] },
   status: { type: String, enum: ['pending', 'active', 'rejected', 'draft'], default: 'pending', index: true }
 }, { timestamps: true, versionKey: false });
 

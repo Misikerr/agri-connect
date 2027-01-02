@@ -33,20 +33,10 @@ const productFields = z.object({
   harvestDate: z.coerce.date().optional(),
   grade: z.string().trim().max(40).optional(),
   imageUrls: z.array(imageRefSchema).max(8).optional(),
-  estimatedDistanceKm: z.coerce.number().min(0).max(5000).default(80),
   transportRatePerKm: z.coerce.number().min(0).max(5000).default(18),
-  buyerTransportPercent: z.coerce.number().min(0).max(100).default(50),
-  transportShareOptions: z.array(z.coerce.number().min(0).max(100)).min(1).max(6).optional()
+  buyerTransportPercent: z.coerce.number().min(0).max(100).default(50)
 });
 const productInput = productFields.refine(data => data.quantityAvailable > 0 && data.minimumOrder <= data.quantityAvailable, 'New listings need stock, and minimum order cannot exceed available quantity');
-
-function normalizeTransportOptions(options?: number[], primary = 50) {
-  const cleaned = [...new Set((options && options.length ? options : [primary]).map(v => Math.round(v)))].sort((a, b) => a - b);
-  return {
-    transportShareOptions: cleaned,
-    buyerTransportPercent: cleaned.includes(Math.round(primary)) ? Math.round(primary) : cleaned[0]!
-  };
-}
 
 productsRouter.get('/', async (req, res) => {
   const querySchema = z.object({ q: z.string().trim().max(100).optional(), category: z.string().trim().max(80).optional(), region: z.string().trim().max(100).optional(), zone: z.string().trim().max(100).optional(), farmer: z.string().optional(), page: z.coerce.number().int().min(1).default(1), limit: z.coerce.number().int().min(1).max(50).default(20) });
@@ -87,8 +77,7 @@ productsRouter.post('/', authenticate, authorize('farmer'), async (req: Authenti
   if (!farmer) throw new HttpError(401, 'Account not found');
   if (farmer.accountStatus !== 'verified') throw new HttpError(403, 'Your farmer account must be verified before publishing products');
   const status = config.AUTO_PUBLISH_LISTINGS ? 'active' : 'pending';
-  const transportNorm = normalizeTransportOptions(data.transportShareOptions, data.buyerTransportPercent);
-  const product = await Product.create({ ...data, ...transportNorm, farmer: farmer.id, imageUrls: data.imageUrls ?? [], status });
+  const product = await Product.create({ ...data, farmer: farmer.id, imageUrls: data.imageUrls ?? [], status });
   res.status(201).json({ item: product });
 });
 
@@ -100,14 +89,7 @@ productsRouter.patch('/:id', authenticate, authorize('farmer'), async (req: Auth
   const nextQuantity = data.quantityAvailable ?? current.quantityAvailable;
   if (nextQuantity > 0 && nextMinimum > nextQuantity) throw new HttpError(400, 'Minimum order cannot exceed available quantity');
   const nextStatus = config.AUTO_PUBLISH_LISTINGS ? 'active' : 'pending';
-  const transportNorm =
-    data.transportShareOptions !== undefined || data.buyerTransportPercent !== undefined
-      ? normalizeTransportOptions(
-          data.transportShareOptions ?? current.transportShareOptions,
-          data.buyerTransportPercent ?? current.buyerTransportPercent
-        )
-      : {};
-  const item = await Product.findOneAndUpdate({ _id: current.id, farmer: req.user?.id }, { ...data, ...transportNorm, status: nextStatus }, { new: true, runValidators: true });
+  const item = await Product.findOneAndUpdate({ _id: current.id, farmer: req.user?.id }, { ...data, status: nextStatus }, { new: true, runValidators: true });
   if (!item) throw new HttpError(404, 'Product not found');
   res.json({ item });
 });

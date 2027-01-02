@@ -17,6 +17,7 @@ import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
 import { confirmAction } from '@/utils/confirm';
 import { callPhoneNumber } from '@/utils/phone';
+import { computeOrderWeightKg } from '@/utils/transport';
 import type { OrderSummary } from '@/types/marketplace';
 import type { UserRole } from '@/types/account';
 import { colors, radius, spacing } from '@/theme/tokens';
@@ -103,9 +104,6 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
   const [feedbackTone, setFeedbackTone] = useState<'success' | 'error'>('success');
   const [distanceKm, setDistanceKm] = useState(order.deliveryDistanceKm ? String(order.deliveryDistanceKm) : '');
   const [ratePerKm, setRatePerKm] = useState(order.deliveryRatePerKm ? String(order.deliveryRatePerKm) : '18');
-  const [buyerPercent, setBuyerPercent] = useState(
-    order.buyerTransportPercent !== undefined ? String(order.buyerTransportPercent) : '50'
-  );
   const [paymentMethod, setPaymentMethod] = useState<'cash_on_delivery' | 'manual_transfer'>(
     order.paymentMethod ?? 'manual_transfer'
   );
@@ -118,6 +116,12 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
   const participant = user?.role === 'buyer' || user?.role === 'farmer';
   const active = ['accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered'].includes(order.status);
 
+  const orderWeightKg =
+    order.weightKg && order.weightKg > 0
+      ? order.weightKg
+      : order.delivery?.weightKg && order.delivery.weightKg > 0
+        ? order.delivery.weightKg
+        : computeOrderWeightKg(order.quantity, order.unit);
   const orderDistanceKm = order.deliveryDistanceKm ?? order.delivery?.distanceKm ?? 0;
   const orderRatePerKm = order.deliveryRatePerKm ?? order.delivery?.ratePerKm ?? 0;
   const orderTotalTransport = order.deliveryFee ?? order.delivery?.offeredFee ?? 0;
@@ -131,12 +135,8 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
 
   const parsedKm = Number(distanceKm) || 0;
   const parsedRate = Number(ratePerKm) || 0;
-  const parsedBuyerPct = Math.min(100, Math.max(0, Number(buyerPercent) || 0));
-  const parsedFarmerPct = Math.round((100 - parsedBuyerPct) * 10) / 10;
-  const draftTransportTotal = Math.round(Math.max(0, parsedKm) * Math.max(0, parsedRate) * 100) / 100;
-  const draftBuyerShare = Math.round(draftTransportTotal * (parsedBuyerPct / 100) * 100) / 100;
-  const draftFarmerShare = Math.round((draftTransportTotal - draftBuyerShare) * 100) / 100;
-  const validTransportQuote = parsedKm > 0 && parsedRate > 0;
+  const draftTransportTotal = Math.round((orderWeightKg / 100) * Math.max(0, parsedKm) * Math.max(0, parsedRate) * 100) / 100;
+  const validTransportQuote = parsedKm >= 50 && parsedRate > 0;
 
   async function act(path: string, method = 'POST', body?: unknown) {
     setBusy(true);
@@ -222,7 +222,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
             </View>
             {orderDistanceKm > 0 && orderRatePerKm > 0 ? (
               <AppText variant="caption" color={colors.muted}>
-                {orderDistanceKm} km × {orderRatePerKm} {t('etb')}/km
+                {orderWeightKg} kg · {orderDistanceKm} km × {orderRatePerKm} {t('etb')}/100kg·km
               </AppText>
             ) : null}
           </View>
@@ -390,6 +390,16 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
           <AppText variant="label" color={colors.primaryDark}>
             {t('transportCostSplitTitle')}
           </AppText>
+          {orderDistanceKm > 0 ? (
+            <Notice
+              tone="info"
+              message={t('buyerSubmittedDistanceNote', {
+                km: orderDistanceKm,
+                address: order.deliveryAddress,
+                region: order.deliveryRegion
+              })}
+            />
+          ) : null}
           <View style={styles.kmRow}>
             <View style={styles.halfField}>
               <FormField
@@ -412,44 +422,24 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
               />
             </View>
           </View>
-          <FormField
-            label={`${t('buyerSharePercentLabel')} · ${t('farmerPaysLabel')}: ${parsedFarmerPct}%`}
-            value={buyerPercent}
-            onChangeText={setBuyerPercent}
-            keyboardType="numeric"
-            placeholder="50"
-          />
-          <View style={styles.percentChips}>
-            {[25, 50, 75, 100].map(pct => {
-              const selected = Math.round(parsedBuyerPct) === pct;
-              return (
-                <Pressable
-                  key={pct}
-                  onPress={() => setBuyerPercent(String(pct))}
-                  style={[styles.pctChip, selected && styles.pctChipActive]}
-                >
-                  <AppText variant="caption" color={selected ? colors.white : colors.primaryDark}>
-                    {t('buyerPaysLabel')} {pct}%
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
+          <AppText variant="caption" color={colors.textSecondary}>
+            {t('fixedBuyerPercentNote', { buyerPct: orderBuyerPercent, farmerPct: orderFarmerPercent })}
+          </AppText>
 
           <View style={styles.splitCard}>
             <AppText variant="label" color={colors.primaryDark}>
               {t('totalTransportExtra')}: {draftTransportTotal.toLocaleString()} {t('etb')}
             </AppText>
             <View style={styles.splitBar}>
-              <View style={[styles.splitBarBuyer, { flex: Math.max(parsedBuyerPct, 1) }]} />
-              <View style={[styles.splitBarFarmer, { flex: Math.max(parsedFarmerPct, 1) }]} />
+              <View style={[styles.splitBarBuyer, { flex: Math.max(orderBuyerPercent, 1) }]} />
+              <View style={[styles.splitBarFarmer, { flex: Math.max(orderFarmerPercent, 1) }]} />
             </View>
             <View style={styles.splitLegend}>
               <AppText variant="caption" color={colors.info}>
-                {t('buyerPaysLabel')} ({parsedBuyerPct}%): +{draftBuyerShare.toLocaleString()} {t('etb')}
+                {t('buyerPaysLabel')} ({orderBuyerPercent}%): +{Math.round(draftTransportTotal * (orderBuyerPercent / 100)).toLocaleString()} {t('etb')}
               </AppText>
               <AppText variant="caption" color={colors.primaryDark}>
-                {t('farmerPaysLabel')} ({parsedFarmerPct}%): -{draftFarmerShare.toLocaleString()} {t('etb')}
+                {t('farmerPaysLabel')} ({orderFarmerPercent}%): -{Math.round(draftTransportTotal * (orderFarmerPercent / 100)).toLocaleString()} {t('etb')}
               </AppText>
             </View>
           </View>
@@ -468,7 +458,7 @@ function OrderCard({ order, onChanged }: { order: OrderSummary; onChanged: () =>
                 status: 'ready_for_pickup',
                 distanceKm: parsedKm,
                 ratePerKm: parsedRate,
-                buyerTransportPercent: parsedBuyerPct
+                buyerTransportPercent: orderBuyerPercent
               });
             }}
           />

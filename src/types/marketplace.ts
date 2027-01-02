@@ -21,12 +21,12 @@ export interface ProductSummary {
   unit: string;
   minimumOrder: number;
   region: string;
+  zone?: string;
+  woreda?: string;
   grade?: string;
   imageUrls: string[];
-  estimatedDistanceKm?: number;
   transportRatePerKm?: number;
   buyerTransportPercent?: number;
-  transportShareOptions?: number[];
   status?: 'pending' | 'active' | 'rejected' | 'draft';
   farmer: FarmerSummary;
 }
@@ -47,6 +47,7 @@ export interface OrderSummary {
   status: OrderStatus;
   paymentMethod?: 'cash_on_delivery' | 'manual_transfer';
   paymentStatus: PaymentStatus;
+  weightKg?: number;
   deliveryDistanceKm?: number;
   deliveryRatePerKm?: number;
   deliveryFee?: number;
@@ -56,6 +57,7 @@ export interface OrderSummary {
   handoverPin?: string;
   delivery?: {
     status: string;
+    weightKg?: number;
     distanceKm?: number;
     ratePerKm?: number;
     offeredFee?: number;

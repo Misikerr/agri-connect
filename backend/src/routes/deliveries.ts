@@ -9,7 +9,7 @@ import { Order } from '../models/Order.js';
 import { User } from '../models/User.js';
 import { authenticate, authorize, type AuthenticatedRequest } from '../middleware/auth.js';
 import { notifyUser } from '../notifications.js';
-import { calculateTransportSplit } from '../transport.js';
+import { calculateTransportSplit, computeOrderWeightKg } from '../transport.js';
 
 export const deliveriesRouter = Router();
 deliveriesRouter.use(authenticate);
@@ -25,7 +25,7 @@ deliveriesRouter.get('/available', authorize('transporter'), async (req: Authent
     .limit(100)
     .populate({
       path: 'order',
-      select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion requestedDeliveryDate buyer',
+      select: 'productName quantity unit subtotal weightKg deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion requestedDeliveryDate buyer',
       populate: { path: 'buyer', select: 'fullName phoneNumber businessName' }
     })
     .populate('farmer', 'fullName phoneNumber farmName')
@@ -52,7 +52,7 @@ deliveriesRouter.get('/available', authorize('transporter'), async (req: Authent
 });
 
 deliveriesRouter.get('/mine', authorize('transporter'), async (req: AuthenticatedRequest, res) => {
-  const rawItems = await Delivery.find({ transporter: req.user?.id }).select('+handoverPinHash').sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
+  const rawItems = await Delivery.find({ transporter: req.user?.id }).select('+handoverPinHash').sort({ updatedAt: -1 }).populate({ path: 'order', select: 'productName quantity unit subtotal weightKg deliveryDistanceKm deliveryRatePerKm deliveryFee buyerTransportPercent buyerTransportFee farmerTransportFee deliveryAddress deliveryRegion status buyer', populate: { path: 'buyer', select: 'fullName phoneNumber businessName' } }).populate('farmer', 'fullName phoneNumber farmName').lean();
   const items = rawItems.map(({ handoverPinHash, ...rest }) => ({ ...rest, requiresHandoverPin: Boolean(handoverPinHash) }));
   res.json({ items });
 });
@@ -69,7 +69,13 @@ deliveriesRouter.post('/:id/claim', authorize('transporter'), async (req: Authen
       throw new HttpError(409, 'The order is no longer ready for pickup');
     }
 
+    const orderWeightKg = existing.weightKg && existing.weightKg > 0
+      ? existing.weightKg
+      : order.weightKg && order.weightKg > 0
+        ? order.weightKg
+        : computeOrderWeightKg(order.quantity, order.unit);
     const nextSplit = calculateTransportSplit({
+      weightKg: orderWeightKg,
       distanceKm: existing.distanceKm ?? order.deliveryDistanceKm ?? 0,
       ratePerKm: existing.ratePerKm ?? order.deliveryRatePerKm ?? 0,
       buyerTransportPercent: existing.buyerSharePercent ?? order.buyerTransportPercent ?? 50,
@@ -130,6 +136,7 @@ deliveriesRouter.patch('/:id/fee', authorize('transporter'), async (req: Authent
     const target = await Delivery.findOne({ _id: req.params.id, transporter: req.user?.id, status: 'assigned' }).session(session ?? null);
     if (!target) throw new HttpError(404, 'Assigned delivery awaiting pickup not found');
     const nextSplit = calculateTransportSplit({
+      weightKg: target.weightKg && target.weightKg > 0 ? target.weightKg : 100,
       distanceKm: target.distanceKm ?? 0,
       ratePerKm: target.ratePerKm ?? 0,
       buyerTransportPercent: target.buyerSharePercent ?? 50,

@@ -11,7 +11,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { RoleGuard } from '@/components/RoleGuard';
 import { SurfaceCard } from '@/components/SurfaceCard';
 import { authenticatedRequest, resolveMediaUrl } from '@/services/api';
-import { getProductTransportMeta } from '@/utils/transport';
+import { calculateProductTransport, computeOrderWeightKg, estimateCorridorDistanceKm, getMinAllowedDistanceKm } from '@/utils/transport';
 import { useCart } from '@/state/CartContext';
 import { useLanguage } from '@/state/LanguageContext';
 import { useSession } from '@/state/SessionContext';
@@ -38,6 +38,22 @@ function CartContents() {
   const [success, setSuccess] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const itemCalcs = cart.items.map(item => {
+    const estimatedKm = estimateCorridorDistanceKm(
+      { region: item.product.region, zone: item.product.zone, woreda: item.product.woreda },
+      { region, zone, address }
+    );
+    const minKm = getMinAllowedDistanceKm(estimatedKm);
+    const chosenKm = item.distanceKm ?? estimatedKm;
+    const weightKg = computeOrderWeightKg(item.quantity, item.product.unit);
+    const meta = calculateProductTransport(item.product, chosenKm, weightKg);
+    const goodsCost = Math.round(item.quantity * item.product.pricePerUnit * 100) / 100;
+    const itemTotal = Math.round((goodsCost + meta.buyerTransport) * 100) / 100;
+    return { item, estimatedKm, minKm, chosenKm, weightKg, meta, goodsCost, itemTotal, distanceValid: chosenKm >= minKm };
+  });
+  const cartTransportTotal = Math.round(itemCalcs.reduce((sum, entry) => sum + entry.meta.buyerTransport, 0) * 100) / 100;
+  const cartTotalPayable = Math.round((cart.subtotal + cartTransportTotal) * 100) / 100;
+
   async function checkout() {
     setError('');
     setSuccess('');
@@ -49,15 +65,20 @@ function CartContents() {
       setError('Enter your delivery address (at least 3 characters) before proceeding to checkout.');
       return;
     }
+    const invalidEntry = itemCalcs.find(entry => !entry.distanceValid);
+    if (invalidEntry) {
+      setError(t('distanceTooLowError', { km: invalidEntry.chosenKm, min: invalidEntry.minKm }));
+      return;
+    }
     setBusy(true);
     try {
       const result = await authenticatedRequest<{ items: Array<{ _id: string }> }>('/orders/checkout', {
         method: 'POST',
         body: JSON.stringify({
-          items: cart.items.map(item => ({
-            productId: item.product._id,
-            quantity: item.quantity,
-            buyerTransportPercent: item.buyerTransportPercent
+          items: itemCalcs.map(entry => ({
+            productId: entry.item.product._id,
+            quantity: entry.item.quantity,
+            distanceKm: entry.chosenKm
           })),
           deliveryRegion: region.trim(),
           deliveryZone: zone.trim() || undefined,
@@ -96,11 +117,8 @@ function CartContents() {
         <Notice message={t('cartEmpty')} />
       ) : null}
 
-      {cart.items.map(({ product, quantity, buyerTransportPercent }) => {
+      {itemCalcs.map(({ item: { product, quantity }, estimatedKm, minKm, chosenKm, meta, goodsCost, itemTotal, distanceValid }) => {
         const thumbUri = resolveMediaUrl(product.imageUrls?.[0]);
-        const transportMeta = getProductTransportMeta(product, buyerTransportPercent);
-        const goodsCost = Math.round(quantity * product.pricePerUnit * 100) / 100;
-        const itemTotal = Math.round((goodsCost + transportMeta.buyerTransport) * 100) / 100;
         return (
           <SurfaceCard key={product._id} style={styles.itemCard}>
             <View style={styles.itemTop}>
@@ -116,8 +134,11 @@ function CartContents() {
                 <AppText variant="caption" color={colors.muted}>
                   {product.pricePerUnit.toLocaleString()} {t('etb')} / {product.unit} · {product.farmer?.farmName || product.farmer?.fullName}
                 </AppText>
+                <AppText variant="caption" color={colors.info}>
+                  {meta.weightKg} kg · {chosenKm} km · {t('listingTransportBadge', { rate: meta.ratePerKm, buyerPct: meta.buyerPercent, farmerPct: meta.farmerPercent })}
+                </AppText>
                 <AppText variant="label" color={colors.primaryDark}>
-                  {t('goodsLabel')}: {goodsCost.toLocaleString()} {t('etb')} + {t('transportShareLabel', { percent: transportMeta.selectedPercent })}: {transportMeta.buyerTransport.toLocaleString()} {t('etb')} = {itemTotal.toLocaleString()} {t('etb')}
+                  {t('goodsLabel')}: {goodsCost.toLocaleString()} {t('etb')} + {t('transportShareLabel', { percent: meta.buyerPercent })}: {meta.buyerTransport.toLocaleString()} {t('etb')} = {itemTotal.toLocaleString()} {t('etb')}
                 </AppText>
               </View>
               <Pressable
@@ -131,26 +152,17 @@ function CartContents() {
             </View>
 
             <View style={styles.shareBox}>
-              <AppText variant="caption" color={colors.textSecondary}>
-                {t('chooseTransportShare')} ({transportMeta.distanceKm} km × {transportMeta.ratePerKm} {t('etb')}/km)
+              <FormField
+                label={t('distanceFromFarmLabel')}
+                value={String(chosenKm)}
+                onChangeText={val => cart.setDistanceKm(product._id, Number(val) || 0)}
+                keyboardType="decimal-pad"
+                placeholder={String(estimatedKm)}
+                icon="navigate-outline"
+              />
+              <AppText variant="caption" color={distanceValid ? colors.muted : colors.danger}>
+                {t('estimatedCorridorHint', { est: estimatedKm, min: minKm })}
               </AppText>
-              <View style={styles.shareChips}>
-                {transportMeta.options.map(pct => {
-                  const active = transportMeta.selectedPercent === pct;
-                  const fee = Math.round(transportMeta.totalTransport * (pct / 100));
-                  return (
-                    <Pressable
-                      key={pct}
-                      onPress={() => cart.setTransportPercent(product._id, pct)}
-                      style={[styles.shareChip, active && styles.shareChipActive]}
-                    >
-                      <AppText variant="caption" color={active ? colors.white : colors.primaryDark}>
-                        {pct}% (+{fee.toLocaleString()} {t('etb')})
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
             </View>
 
             <View style={styles.stepperBar}>
@@ -197,13 +209,13 @@ function CartContents() {
             <View style={styles.summaryRow}>
               <AppText variant="caption" color={colors.info}>{t('buyerPaysLabel')}</AppText>
               <AppText variant="label" color={colors.info}>
-                +{cart.transportTotal.toLocaleString()} {t('etb')}
+                +{cartTransportTotal.toLocaleString()} {t('etb')}
               </AppText>
             </View>
             <View style={styles.summaryRow}>
               <AppText variant="label" color={colors.primaryDark}>{t('totalYouPay')}</AppText>
               <AppText variant="heading" color={colors.primaryDark}>
-                {cart.totalPayable.toLocaleString()} {t('etb')}
+                {cartTotalPayable.toLocaleString()} {t('etb')}
               </AppText>
             </View>
             <AppText variant="caption" color={colors.textSecondary}>

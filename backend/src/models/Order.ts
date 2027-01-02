@@ -24,6 +24,7 @@ export interface OrderRecord {
   status: OrderStatus;
   paymentMethod?: PreferredPaymentMethod;
   paymentStatus: PaymentStatus;
+  weightKg?: number;
   deliveryDistanceKm?: number;
   deliveryRatePerKm?: number;
   deliveryFee?: number;
@@ -57,6 +58,7 @@ const orderSchema = new Schema<OrderRecord>({
   status: { type: String, enum: ['requested', 'accepted', 'processing', 'ready_for_pickup', 'in_transit', 'delivered', 'completed', 'rejected', 'cancelled', 'disputed'], default: 'requested', index: true },
   paymentMethod: { type: String, enum: ['cash_on_delivery', 'manual_transfer'], default: 'cash_on_delivery' },
   paymentStatus: { type: String, enum: ['unpaid', 'submitted', 'verified', 'refunded'], default: 'unpaid' },
+  weightKg: { type: Number, min: 0, default: 0 },
   deliveryDistanceKm: { type: Number, min: 0, default: 0 },
   deliveryRatePerKm: { type: Number, min: 0, default: 0 },
   deliveryFee: { type: Number, min: 0, default: 0 },

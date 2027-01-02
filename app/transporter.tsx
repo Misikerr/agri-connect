@@ -20,6 +20,7 @@ import { colors, radius, spacing } from '@/theme/tokens';
 interface DeliveryInfo {
   _id: string;
   isClosed?: boolean;
+  weightKg?: number;
   pickupAddress: string;
   dropoffAddress: string;
   region: string;
@@ -41,6 +42,7 @@ interface DeliveryInfo {
     subtotal: number;
     deliveryDistanceKm?: number;
     deliveryRatePerKm?: number;
+    weightKg?: number;
     deliveryFee?: number;
     buyerTransportPercent?: number;
     buyerTransportFee?: number;
@@ -228,6 +230,7 @@ function TransporterDashboard() {
       ) : null}
       {available.data?.items.map(delivery => {
         const isClosed = Boolean(delivery.isClosed || delivery.status !== 'available');
+        const weightKg = delivery.weightKg ?? delivery.order.weightKg ?? delivery.order.quantity;
         const km = delivery.distanceKm ?? delivery.order.deliveryDistanceKm ?? 0;
         const rate = delivery.ratePerKm ?? delivery.order.deliveryRatePerKm ?? 0;
         const totalFee = delivery.offeredFee ?? delivery.order.deliveryFee ?? 0;
@@ -270,7 +273,7 @@ function TransporterDashboard() {
                 </AppText>
                 {km > 0 && rate > 0 ? (
                   <AppText variant="caption" color={colors.primary}>
-                    {km} km × {rate} {t('etb')}/km
+                    {weightKg} kg · {km} km × {rate} {t('etb')}/100kg·km
                   </AppText>
                 ) : null}
               </View>
@@ -340,6 +343,7 @@ function TransporterDashboard() {
         <Notice message={t('noAssignedDeliveries')} />
       ) : null}
       {mine.data?.items.map(delivery => {
+        const weightKg = delivery.weightKg ?? delivery.order.weightKg ?? delivery.order.quantity;
         const km = delivery.distanceKm ?? delivery.order.deliveryDistanceKm ?? 0;
         const rate = delivery.ratePerKm ?? delivery.order.deliveryRatePerKm ?? 0;
         const totalFee = delivery.offeredFee ?? delivery.order.deliveryFee ?? 0;
@@ -392,7 +396,7 @@ function TransporterDashboard() {
             <View style={styles.payoutBox}>
               <AppText variant="label" color={colors.primaryDark}>
                 {t('transportPayoutLabel')}: {totalFee.toLocaleString()} {t('etb')}
-                {km > 0 && rate > 0 ? ` (${km} km × ${rate} ${t('etb')}/km)` : ''}
+                {km > 0 && rate > 0 ? ` (${weightKg} kg · ${km} km × ${rate} ${t('etb')}/100kg·km)` : ''}
               </AppText>
             </View>
           ) : null}
